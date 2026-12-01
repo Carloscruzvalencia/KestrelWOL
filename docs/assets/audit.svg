@@ -1,0 +1,66 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 560" width="960" height="560">
+  <rect width="960" height="560" fill="#0F1115"/>
+  <!-- Header -->
+  <rect x="0" y="0" width="960" height="56" fill="#161920"/>
+  <line x1="0" y1="56" x2="960" y2="56" stroke="#262B36" stroke-width="1"/>
+  <text x="24" y="34" fill="#F3F4F6" font-family="Segoe UI, system-ui, sans-serif" font-size="15" font-weight="700">Auditoría Forense Inmutable — Encadenamiento SHA-256</text>
+  <rect x="752" y="14" width="184" height="28" fill="#112A22" stroke="#10B981" stroke-width="1"/>
+  <text x="844" y="32" text-anchor="middle" fill="#10B981" font-family="Consolas, monospace" font-size="11.5" font-weight="600">CADENA ÍNTEGRA: OK</text>
+
+  <!-- Summary Strip -->
+  <rect x="24" y="74" width="912" height="54" fill="#161920" stroke="#262B36" stroke-width="1"/>
+  <text x="42" y="97" fill="#6B7280" font-family="Consolas, monospace" font-size="11">GENESIS HASH</text>
+  <text x="42" y="115" fill="#F3F4F6" font-family="Consolas, monospace" font-size="11.5">0000000000000000000000000000000000000000000000000000000000000000</text>
+  <text x="640" y="97" fill="#6B7280" font-family="Consolas, monospace" font-size="11">REGISTROS VERIFICADOS</text>
+  <text x="640" y="115" fill="#10B981" font-family="Consolas, monospace" font-size="12">142 / 142 bloques válidos</text>
+
+  <!-- Table Header -->
+  <rect x="24" y="144" width="912" height="34" fill="#1F242D" stroke="#262B36" stroke-width="1"/>
+  <text x="40" y="165" fill="#9CA3AF" font-family="Consolas, monospace" font-size="11" font-weight="600">TIMESTAMP (UTC)</text>
+  <text x="206" y="165" fill="#9CA3AF" font-family="Consolas, monospace" font-size="11" font-weight="600">ACCIÓN</text>
+  <text x="352" y="165" fill="#9CA3AF" font-family="Consolas, monospace" font-size="11" font-weight="600">OBJETIVO / DETALLE</text>
+  <text x="670" y="165" fill="#9CA3AF" font-family="Consolas, monospace" font-size="11" font-weight="600">HASH SHA-256 (PREFIJO)</text>
+
+  <!-- Rows -->
+  <rect x="24" y="178" width="912" height="52" fill="#161920" stroke="#262B36" stroke-width="1"/>
+  <text x="40" y="208" fill="#9CA3AF" font-family="Consolas, monospace" font-size="11.5">2026-11-28 07:30:00</text>
+  <rect x="206" y="193" width="116" height="22" fill="#142033"/>
+  <text x="264" y="208" text-anchor="middle" fill="#60A5FA" font-family="Consolas, monospace" font-size="10.5">WOL_BATCH</text>
+  <text x="352" y="208" fill="#F3F4F6" font-family="Consolas, monospace" font-size="11.5">Zona: Servidores (2 equipos, 250ms)</text>
+  <text x="670" y="208" fill="#10B981" font-family="Consolas, monospace" font-size="11.5">a8f4c19e0b7d...41e9</text>
+
+  <rect x="24" y="230" width="912" height="52" fill="#13161C" stroke="#262B36" stroke-width="1"/>
+  <text x="40" y="260" fill="#9CA3AF" font-family="Consolas, monospace" font-size="11.5">2026-11-28 08:15:01</text>
+  <rect x="206" y="245" width="116" height="22" fill="#142033"/>
+  <text x="264" y="260" text-anchor="middle" fill="#60A5FA" font-family="Consolas, monospace" font-size="10.5">WOL_PACKET</text>
+  <text x="352" y="260" fill="#F3F4F6" font-family="Consolas, monospace" font-size="11.5">WKST-CAD-01 (D8:BB:C1:42:8E:19)</text>
+  <text x="670" y="260" fill="#10B981" font-family="Consolas, monospace" font-size="11.5">7c21b0f4e119...9b02</text>
+
+  <rect x="24" y="282" width="912" height="52" fill="#161920" stroke="#262B36" stroke-width="1"/>
+  <text x="40" y="312" fill="#9CA3AF" font-family="Consolas, monospace" font-size="11.5">2026-11-28 09:04:12</text>
+  <rect x="206" y="297" width="116" height="22" fill="#1F242D"/>
+  <text x="264" y="312" text-anchor="middle" fill="#F3F4F6" font-family="Consolas, monospace" font-size="10.5">RDP_LAUNCH</text>
+  <text x="352" y="312" fill="#F3F4F6" font-family="Consolas, monospace" font-size="11.5">mstsc /v:192.168.10.10 (SRV-DOMAIN-01)</text>
+  <text x="670" y="312" fill="#10B981" font-family="Consolas, monospace" font-size="11.5">3e99d4a288c0...12fa</text>
+
+  <rect x="24" y="334" width="912" height="52" fill="#13161C" stroke="#262B36" stroke-width="1"/>
+  <text x="40" y="364" fill="#9CA3AF" font-family="Consolas, monospace" font-size="11.5">2026-11-28 11:40:05</text>
+  <rect x="206" y="349" width="116" height="22" fill="#2A2112"/>
+  <text x="264" y="364" text-anchor="middle" fill="#F59E0B" font-family="Consolas, monospace" font-size="10.5">REMOTE_REBOOT</text>
+  <text x="352" y="364" fill="#F3F4F6" font-family="Consolas, monospace" font-size="11.5">192.168.10.43 (aviso preventivo 30s)</text>
+  <text x="670" y="364" fill="#10B981" font-family="Consolas, monospace" font-size="11.5">d017f8c3a50e...88c4</text>
+
+  <rect x="24" y="386" width="912" height="52" fill="#161920" stroke="#262B36" stroke-width="1"/>
+  <text x="40" y="416" fill="#9CA3AF" font-family="Consolas, monospace" font-size="11.5">2026-11-28 18:00:00</text>
+  <rect x="206" y="401" width="116" height="22" fill="#1F242D"/>
+  <text x="264" y="416" text-anchor="middle" fill="#9CA3AF" font-family="Consolas, monospace" font-size="10.5">CSV_EXPORT</text>
+  <text x="352" y="416" fill="#F3F4F6" font-family="Consolas, monospace" font-size="11.5">inventario.csv (sanitizado CWE-1236)</text>
+  <text x="670" y="416" fill="#10B981" font-family="Consolas, monospace" font-size="11.5">f94b2e10c7a6...55d1</text>
+
+  <!-- Footer Actions -->
+  <rect x="24" y="466" width="912" height="66" fill="#161920" stroke="#262B36" stroke-width="1"/>
+  <text x="42" y="495" fill="#9CA3AF" font-family="Segoe UI, sans-serif" font-size="12">Cada registro almacena el hash del evento anterior (prev_hash) en almacenamiento local JSONL.</text>
+  <text x="42" y="515" fill="#6B7280" font-family="Consolas, monospace" font-size="11">Cualquier alteración manual del archivo invalida la cadena y dispara una alerta de integridad.</text>
+  <rect x="768" y="484" width="150" height="30" fill="#2563EB"/>
+  <text x="843" y="503" text-anchor="middle" fill="#FFFFFF" font-family="Segoe UI, sans-serif" font-size="12" font-weight="600">Re-verificar Cadena</text>
+</svg>
