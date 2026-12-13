@@ -42,7 +42,7 @@
 - **Entorno de Ejecución**: Python 3.10 o superior (el lanzador lo instala automáticamente si falta).
 
 ### 🚀 Lanzamiento en 1 Clic (Recomendado)
-Haz doble clic en el archivo **`run.bat`**. Comprobará las dependencias necesarias e iniciará la interfaz gráfica directamente.
+Haz doble clic en **`gui.pyw`** (sin ventana de terminal) o en **`run.bat`** para iniciar la aplicación al instante; las comprobaciones de entorno y permisos se ejecutan en segundo plano.
 
 ```cmd
 # Lanzamiento directo desde CMD o PowerShell:

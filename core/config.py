@@ -35,6 +35,7 @@ except Exception:
 MACHINES_FILE: Path = DATA_DIR / "machines.json"
 IGNORED_FILE: Path = DATA_DIR / "ignored.json"
 TERMS_FILE: Path = DATA_DIR / "terms_accepted.json"
+SAFETY_PREFS_FILE: Path = DATA_DIR / "safety_prefs.json"
 AUDIT_LOG_FILE: Path = DATA_DIR / "audit.log"
 
 # ==============================================================================

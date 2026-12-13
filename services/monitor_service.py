@@ -66,11 +66,15 @@ class MonitorService:
                 mac = machine.get("mac")
                 status = SystemService.check_machine_status(ip, mac)
 
+                if self._stop_event.is_set():
+                    break
+
                 if self._on_status_change:
                     self._on_status_change(machine, status)
 
-                # Pausa suave de 300 ms entre cada puesto para evitar picos de CPU
-                time.sleep(MONITOR_ITEM_SLEEP_SECONDS)
+                # Pausa interrumpible de 300 ms entre cada puesto para evitar picos de CPU
+                if self._stop_event.wait(timeout=MONITOR_ITEM_SLEEP_SECONDS):
+                    break
 
             # Espera no bloqueante entre ciclos completos respetando la parada inmediata
             self._stop_event.wait(timeout=MONITOR_INTERVAL_SECONDS)

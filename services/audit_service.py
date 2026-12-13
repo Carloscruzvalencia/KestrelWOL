@@ -51,7 +51,11 @@ class AuditService:
             )
             handler.setFormatter(formatter)
             self._logger.addHandler(handler)
-            SystemService.secure_file_permissions(AUDIT_LOG_FILE)
+            threading.Thread(
+                target=SystemService.secure_file_permissions,
+                args=(AUDIT_LOG_FILE,),
+                daemon=True,
+            ).start()
         except Exception:
             pass
 

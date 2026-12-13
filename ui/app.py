@@ -5,6 +5,7 @@ KestrelWOL - CustomTkinter
 
 from pathlib import Path
 import sys
+import threading
 import tkinter as tk
 from tkinter import filedialog, messagebox
 from typing import Any, Dict, List, Optional
@@ -75,13 +76,14 @@ class WakeOnLanApp(ctk.CTk):
         self.scanner_service = ScannerService(storage_service=self.storage_service)
         self.tray_service = TrayService(
             on_restore=self.bring_to_front,
-            on_quit=self.on_close,
+            on_quit=lambda: safe_gui_dispatch(self, self.on_close),
             app_title=APP_TITLE
         )
 
         # 2. Estado Operativo
         self.machines: List[Dict[str, Any]] = []
         self.selected_zone: str = "Todos"
+        self._is_closing: bool = False
 
         # 3. Construcción del Layout y Vistas
         self._build_layout()
@@ -89,8 +91,8 @@ class WakeOnLanApp(ctk.CTk):
         # 4. Inicialización de Workers en Segundo Plano
         self._init_services()
 
-        # 5. Protocolo de cierre (minimiza a la bandeja para mantener el programador activo)
-        self.protocol("WM_DELETE_WINDOW", self.minimize_to_tray)
+        # 5. Protocolo de cierre total al pulsar 'X' (detiene todos los servicios y procesos)
+        self.protocol("WM_DELETE_WINDOW", self.on_close)
 
     def _build_layout(self) -> None:
         # A. Cabecera Superior
@@ -136,23 +138,9 @@ class WakeOnLanApp(ctk.CTk):
         self.device_grid_view.pack(side=tk.TOP, fill=tk.BOTH, expand=True, padx=16, pady=(0, 14))
 
     def _init_services(self) -> None:
-        # Cargar máquinas iniciales
+        # Cargar máquinas iniciales de forma inmediata para permitir el encendido al instante
         self.machines = self.storage_service.load_machines()
         self.refresh_ui()
-
-        # Comprobación de Privilegios de Admin
-        if SystemService.is_admin():
-            self.audit_service.log(
-                "STARTUP",
-                status="WARNING",
-                details="App iniciada con privilegios de Administrador (se recomienda usuario estándar)"
-            )
-        else:
-            self.audit_service.log(
-                "STARTUP",
-                status="SUCCESS",
-                details="App iniciada en espacio de usuario estándar (mínimo privilegio)"
-            )
 
         # Comprobación de Primer Inicio (Términos)
         if not self.storage_service.is_terms_accepted():
@@ -170,6 +158,42 @@ class WakeOnLanApp(ctk.CTk):
         )
         self.scheduler_service.set_machines(self.machines)
         self.scheduler_service.start()
+
+        # Ejecutar comprobaciones del entorno en segundo plano sin bloquear el arranque
+        threading.Thread(target=self._run_background_startup_checks, daemon=True).start()
+
+    def _run_background_startup_checks(self) -> None:
+        """Verifica privilegios y dependencias en segundo plano sin retrasar la GUI."""
+        try:
+            if SystemService.is_admin():
+                self.audit_service.log(
+                    "STARTUP",
+                    status="WARNING",
+                    details="App iniciada con privilegios de Administrador (se recomienda usuario estándar)"
+                )
+            else:
+                self.audit_service.log(
+                    "STARTUP",
+                    status="SUCCESS",
+                    details="App iniciada en espacio de usuario estándar (mínimo privilegio)"
+                )
+        except Exception:
+            pass
+
+        try:
+            import wakeonlan  # noqa: F401
+            import pystray  # noqa: F401
+            import PIL  # noqa: F401
+            import customtkinter  # noqa: F401
+        except Exception as e:
+            try:
+                self.audit_service.log(
+                    "DEPENDENCY_CHECK",
+                    status="WARNING",
+                    details=f"Dependencia faltante detectada en segundo plano: {e}"
+                )
+            except Exception:
+                pass
 
     # --------------------------------------------------------------------------
     # GESTIÓN Y REFRESCADO DE LA INTERFAZ
@@ -260,11 +284,17 @@ class WakeOnLanApp(ctk.CTk):
             messagebox.showinfo("Wake on LAN", "No hay dispositivos registrados en el panel.", parent=self)
             return
 
+        targets = list(self.machines)
+        if self.storage_service.is_safety_confirm_skipped():
+            self._execute_staggered_wake(targets)
+            return
+
         SafetyConfirmModal(
             self,
-            targets=list(self.machines),
-            scope_title=f"todos los equipos ({len(self.machines)})",
-            on_confirm=self._execute_staggered_wake
+            targets=targets,
+            scope_title=f"todos los equipos ({len(targets)})",
+            on_confirm=self._execute_staggered_wake,
+            on_skip_future=self._on_skip_safety_confirm
         )
 
     def handle_wake_zone(self, zone_name: str) -> None:
@@ -277,11 +307,34 @@ class WakeOnLanApp(ctk.CTk):
             messagebox.showinfo("Wake on LAN", "No hay dispositivos en esta selección.", parent=self)
             return
 
+        if self.storage_service.is_safety_confirm_skipped():
+            self._execute_staggered_wake(targets)
+            return
+
         SafetyConfirmModal(
             self,
             targets=targets,
             scope_title=f"los equipos de '{zone_name}' ({len(targets)})",
-            on_confirm=self._execute_staggered_wake
+            on_confirm=self._execute_staggered_wake,
+            on_skip_future=self._on_skip_safety_confirm
+        )
+
+    def _on_skip_safety_confirm(self) -> None:
+        user = "admin" if SystemService.is_admin() else "operator"
+        self.storage_service.set_safety_confirm_skipped(True, operator_user=user)
+        self.audit_service.log(
+            "SAFETY_CONFIRM_DISABLED",
+            status="WARNING",
+            details="El operador desactivó el aviso previo al encendido masivo ('No me avises más')"
+        )
+
+    def _on_restore_safety_confirm(self) -> None:
+        user = "admin" if SystemService.is_admin() else "operator"
+        self.storage_service.set_safety_confirm_skipped(False, operator_user=user)
+        self.audit_service.log(
+            "SAFETY_CONFIRM_RESTORED",
+            status="SUCCESS",
+            details="El operador reactivó el aviso previo al encendido masivo"
         )
 
     def _execute_staggered_wake(self, targets: List[Dict[str, Any]]) -> None:
@@ -342,7 +395,12 @@ class WakeOnLanApp(ctk.CTk):
     # MODALES GENERALES
     # --------------------------------------------------------------------------
     def open_legal_terms(self) -> None:
-        LegalTermsModal(self, is_first_run=False)
+        LegalTermsModal(
+            self,
+            is_first_run=False,
+            safety_confirm_skipped=self.storage_service.is_safety_confirm_skipped(),
+            on_restore_safety_prompt=self._on_restore_safety_confirm
+        )
 
     def open_audit_viewer(self) -> None:
         AuditViewerModal(self, audit_service=self.audit_service)
@@ -479,11 +537,41 @@ class WakeOnLanApp(ctk.CTk):
             self.tray_service.start()
 
     def on_close(self) -> None:
-        """Detiene limpiamente los workers, la bandeja del sistema y destruye la ventana."""
+        """Detiene por completo todos los servicios, bandeja, tareas pendientes y cierra la app."""
+        if self._is_closing:
+            return
+        self._is_closing = True
+
+        if hasattr(self, "device_grid_view"):
+            try:
+                self.device_grid_view.cancel_pending_jobs()
+            except Exception:
+                pass
+
         if hasattr(self, "tray_service"):
-            self.tray_service.stop()
+            try:
+                self.tray_service.stop()
+            except Exception:
+                pass
+
         if hasattr(self, "monitor_service"):
-            self.monitor_service.stop()
+            try:
+                self.monitor_service.stop()
+            except Exception:
+                pass
+
         if hasattr(self, "scheduler_service"):
-            self.scheduler_service.stop()
-        self.destroy()
+            try:
+                self.scheduler_service.stop()
+            except Exception:
+                pass
+
+        try:
+            self.quit()
+        except Exception:
+            pass
+
+        try:
+            self.destroy()
+        except Exception:
+            pass

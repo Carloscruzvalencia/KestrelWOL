@@ -127,6 +127,19 @@ class TestStorageService(unittest.TestCase):
                     self.assertTrue(saved_machines[0]["schedule"]["enabled"])
                     self.assertEqual(saved_machines[0]["schedule"]["days"], [0, 1, 2, 3, 4])
 
+    # ---------------------------------------------------------
+    # Preferencia de omisión de confirmación de seguridad
+    # ---------------------------------------------------------
+    def test_safety_confirm_preference_persistence(self):
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            prefs_path = Path(tmp_dir) / "safety_prefs.json"
+            with patch("services.storage_service.SAFETY_PREFS_FILE", prefs_path):
+                self.assertFalse(self.storage.is_safety_confirm_skipped())
+                self.assertTrue(self.storage.set_safety_confirm_skipped(True, operator_user="operator"))
+                self.assertTrue(self.storage.is_safety_confirm_skipped())
+                self.assertTrue(self.storage.set_safety_confirm_skipped(False, operator_user="operator"))
+                self.assertFalse(self.storage.is_safety_confirm_skipped())
+
 
 if __name__ == "__main__":
     unittest.main()

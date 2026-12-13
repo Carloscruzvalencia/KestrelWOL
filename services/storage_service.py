@@ -15,6 +15,7 @@ from core.config import (
     APP_VERSION,
     IGNORED_FILE,
     MACHINES_FILE,
+    SAFETY_PREFS_FILE,
     TERMS_FILE,
 )
 from services.system_service import SystemService
@@ -176,6 +177,39 @@ class StorageService:
                 }
                 with open(TERMS_FILE, "w", encoding="utf-8") as f:
                     json.dump(payload, f, indent=4)
+                return True
+            except Exception:
+                return False
+
+    # --------------------------------------------------------------------------
+    # 3b. PREFERENCIA DE CONFIRMACIÓN DE ENCENDIDO MASIVO (safety_prefs.json)
+    # --------------------------------------------------------------------------
+    def is_safety_confirm_skipped(self) -> bool:
+        """Indica si el usuario eligió omitir el aviso previo al encendido masivo."""
+        with self._file_lock:
+            if not SAFETY_PREFS_FILE.exists():
+                return False
+            try:
+                with open(SAFETY_PREFS_FILE, "r", encoding="utf-8") as f:
+                    data = json.load(f)
+                    return bool(data.get("skip_safety_confirm"))
+            except Exception:
+                return False
+
+    def set_safety_confirm_skipped(self, skipped: bool, operator_user: str = "operator") -> bool:
+        """Guarda si se debe omitir el modal de confirmación de seguridad en encendidos masivos."""
+        with self._file_lock:
+            try:
+                payload = {
+                    "skip_safety_confirm": bool(skipped),
+                    "timestamp": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+                    "operator_user": operator_user,
+                }
+                temp_file = SAFETY_PREFS_FILE.with_suffix(".tmp")
+                with open(temp_file, "w", encoding="utf-8") as f:
+                    json.dump(payload, f, indent=4)
+                temp_file.replace(SAFETY_PREFS_FILE)
+                SystemService.secure_file_permissions(SAFETY_PREFS_FILE)
                 return True
             except Exception:
                 return False

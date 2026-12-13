@@ -43,12 +43,14 @@ class SafetyConfirmModal(ctk.CTkToplevel):
         parent,
         targets: List[Dict[str, Any]],
         scope_title: str,
-        on_confirm: Optional[Callable[[List[Dict[str, Any]]], None]] = None
+        on_confirm: Optional[Callable[[List[Dict[str, Any]]], None]] = None,
+        on_skip_future: Optional[Callable[[], None]] = None
     ):
         super().__init__(parent)
         self.targets = targets
         self.scope_title = scope_title
         self.on_confirm = on_confirm
+        self.on_skip_future = on_skip_future
 
         w, h = MODAL_SIZES["safety_confirm"]
         self.title("Confirmación de Seguridad Operativa")
@@ -170,6 +172,7 @@ class SafetyConfirmModal(ctk.CTkToplevel):
                 border_width=1,
                 border_color=BG_BORDER_BUTTON,
                 text_color=TEXT_SECONDARY,
+                width=0,
                 height=30,
                 corner_radius=UI_RADIUS,
                 command=self.destroy
@@ -186,12 +189,29 @@ class SafetyConfirmModal(ctk.CTkToplevel):
                 border_width=1,
                 border_color=BG_BORDER_BUTTON,
                 text_color=TEXT_MUTED,
+                width=0,
                 height=30,
                 corner_radius=UI_RADIUS,
                 state="disabled",
                 command=self._confirm
             )
             self.btn_confirm.pack(side=tk.RIGHT)
+
+            if self.on_skip_future:
+                ctk.CTkButton(
+                    btn_box,
+                    text="No me avises más",
+                    font=FONTS["caption_bold"],
+                    fg_color=BG_BTN_SECONDARY,
+                    hover_color=HOVER_SECONDARY,
+                    border_width=1,
+                    border_color=BG_BORDER_BUTTON,
+                    text_color=TEXT_SECONDARY,
+                    width=0,
+                    height=30,
+                    corner_radius=UI_RADIUS,
+                    command=self._skip_and_confirm
+                ).pack(side=tk.RIGHT, padx=(0, 8))
 
     def _on_check_toggle(self) -> None:
         if hasattr(self, "btn_confirm"):
@@ -213,6 +233,14 @@ class SafetyConfirmModal(ctk.CTkToplevel):
                 )
 
     def _confirm(self) -> None:
+        self.destroy()
+        if self.on_confirm:
+            self.on_confirm(self.targets)
+
+    def _skip_and_confirm(self) -> None:
+        """Guarda la preferencia de no volver a avisar y ejecuta el encendido."""
+        if self.on_skip_future:
+            self.on_skip_future()
         self.destroy()
         if self.on_confirm:
             self.on_confirm(self.targets)

@@ -146,3 +146,12 @@ class DeviceGridView(ctk.CTkScrollableFrame):
             self._current_cols = new_cols
             if self._last_devices:
                 self.render_devices(self._last_devices)
+
+    def cancel_pending_jobs(self) -> None:
+        """Cancela temporizadores pendientes antes de destruir la vista."""
+        if self._resize_job is not None:
+            try:
+                self.after_cancel(self._resize_job)
+            except Exception:
+                pass
+            self._resize_job = None

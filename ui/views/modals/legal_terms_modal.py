@@ -41,11 +41,15 @@ class LegalTermsModal(ctk.CTkToplevel):
         self,
         parent,
         is_first_run: bool = False,
-        on_accept: Optional[Callable[[], None]] = None
+        on_accept: Optional[Callable[[], None]] = None,
+        safety_confirm_skipped: bool = False,
+        on_restore_safety_prompt: Optional[Callable[[], None]] = None
     ):
         super().__init__(parent)
         self.is_first_run = is_first_run
         self.on_accept = on_accept
+        self.safety_confirm_skipped = safety_confirm_skipped
+        self.on_restore_safety_prompt = on_restore_safety_prompt
 
         w, h = MODAL_SIZES["legal_terms"]
         self.title("Términos de Uso, Seguridad Industrial y Exoneración Legal")
@@ -148,6 +152,23 @@ class LegalTermsModal(ctk.CTkToplevel):
             )
             self.btn_accept.pack(side=tk.RIGHT)
         else:
+            if self.safety_confirm_skipped and self.on_restore_safety_prompt:
+                self.btn_restore_safety = ctk.CTkButton(
+                    footer,
+                    text="Reactivar aviso de encendido masivo",
+                    font=FONTS["caption_bold"],
+                    fg_color=BG_BTN_SECONDARY,
+                    hover_color=HOVER_SECONDARY,
+                    border_width=1,
+                    border_color=BG_BORDER_BUTTON,
+                    text_color=TEXT_SECONDARY,
+                    width=0,
+                    height=30,
+                    corner_radius=UI_RADIUS,
+                    command=self._restore_safety_prompt
+                )
+                self.btn_restore_safety.pack(side=tk.LEFT)
+
             ctk.CTkButton(
                 footer,
                 text="Cerrar",
@@ -198,10 +219,13 @@ class LegalTermsModal(ctk.CTkToplevel):
                 )
 
     def _reject_and_exit(self) -> None:
-        """Cierra la aplicación por completo si no se aceptan los términos legales."""
+        """Cierra la aplicación y todos sus servicios si no se aceptan los términos legales."""
         if self.master:
             try:
-                self.master.destroy()
+                if hasattr(self.master, "on_close"):
+                    self.master.on_close()
+                else:
+                    self.master.destroy()
             except Exception:
                 pass
         sys.exit(0)
@@ -210,3 +234,12 @@ class LegalTermsModal(ctk.CTkToplevel):
         if self.on_accept:
             self.on_accept()
         self.destroy()
+
+    def _restore_safety_prompt(self) -> None:
+        if self.on_restore_safety_prompt:
+            self.on_restore_safety_prompt()
+        if hasattr(self, "btn_restore_safety"):
+            self.btn_restore_safety.configure(
+                state="disabled",
+                text="Aviso de encendido reactivado"
+            )
