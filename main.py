@@ -37,6 +37,8 @@ def _ensure_dependencies_if_missing() -> None:
     Si falta algún paquete de requirements.txt al importar la GUI,
     los instala de forma silenciosa antes de reintentar el arranque.
     """
+    if getattr(sys, "frozen", False):
+        return
     req_file = Path(__file__).resolve().parent / "requirements.txt"
     if not req_file.exists():
         return

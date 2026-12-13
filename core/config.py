@@ -7,13 +7,17 @@ paleta cromática temática Slate Dark, tipografías, dimensiones y políticas d
 """
 
 import os
+import sys
 from pathlib import Path
 from typing import Dict, Tuple
 
 # ==============================================================================
 # 1. RUTAS Y ARCHIVOS DEL SISTEMA (ESTRICTO OFFLINE-FIRST)
 # ==============================================================================
-BASE_DIR: Path = Path(os.path.dirname(os.path.abspath(__file__))).parent.resolve()
+if getattr(sys, "frozen", False):
+    BASE_DIR: Path = Path(sys.executable).resolve().parent
+else:
+    BASE_DIR: Path = Path(os.path.dirname(os.path.abspath(__file__))).parent.resolve()
 DATA_DIR: Path = BASE_DIR / "data"
 DOCS_DIR: Path = BASE_DIR / "docs"
 EXAMPLES_DIR: Path = BASE_DIR / "examples"
