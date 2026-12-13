@@ -1,0 +1,512 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>KestrelWOL — Industrial Remote Power &amp; Fleet Management</title>
+  <meta name="description" content="Plataforma industrial, estrictamente local y Air-Gapped para control de energía remoto (Wake-on-LAN), protección anti-inrush, auditoría forense SHA-256, acceso RDP/SSH y automatización CLI en Windows." />
+  <link rel="icon" href="assets/favicon.ico" />
+  <style>
+    :root {
+      --bg: #0F1115;
+      --surface: #161920;
+      --elevated: #1F242D;
+      --border: #262B36;
+      --text: #F3F4F6;
+      --muted: #9CA3AF;
+      --dim: #6B7280;
+      --accent: #2563EB;
+      --accent-hover: #1D4ED8;
+      --ok: #10B981;
+      --warn: #F59E0B;
+      --mono: "Cascadia Code", Consolas, "Courier New", monospace;
+      --sans: "Segoe UI", -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html { scroll-behavior: smooth; }
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--sans);
+      line-height: 1.6;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    a { color: inherit; text-decoration: none; }
+    code {
+      font-family: var(--mono);
+      font-size: 0.9em;
+      color: var(--text);
+      background: var(--elevated);
+      padding: 1px 5px;
+      border: 1px solid var(--border);
+    }
+    .container { max-width: 1080px; margin: 0 auto; padding: 0 24px; }
+
+    /* Navbar */
+    header {
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      background: rgba(22, 25, 32, 0.92);
+      backdrop-filter: blur(8px);
+      border-bottom: 1px solid var(--border);
+    }
+    .nav {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      height: 58px;
+      gap: 16px;
+    }
+    .nav-left { display: flex; align-items: center; gap: 16px; }
+    .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 15px; letter-spacing: 0.04em; }
+    .brand img { width: 26px; height: 26px; object-fit: contain; }
+    .hub-link {
+      font-size: 12px;
+      color: var(--muted);
+      padding: 4px 9px;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      transition: border-color 0.15s, color 0.15s;
+    }
+    .hub-link:hover { color: var(--text); border-color: #3A4152; }
+    .nav-links { display: flex; align-items: center; gap: 22px; font-size: 13px; color: var(--muted); }
+    .nav-links a:hover { color: var(--text); }
+
+    /* Hero */
+    .hero {
+      padding: 64px 0 56px;
+      border-bottom: 1px solid var(--border);
+      text-align: center;
+    }
+    .hero-logo { width: 104px; height: 104px; margin-bottom: 18px; object-fit: contain; }
+    .hero h1 {
+      font-size: clamp(28px, 4.2vw, 42px);
+      font-weight: 700;
+      letter-spacing: 0.12em;
+      margin-bottom: 8px;
+    }
+    .hero-sub {
+      font-family: var(--mono);
+      font-size: 13px;
+      letter-spacing: 0.14em;
+      color: var(--muted);
+      text-transform: uppercase;
+      margin-bottom: 20px;
+    }
+    .hero-desc {
+      max-width: 700px;
+      margin: 0 auto 24px;
+      color: var(--muted);
+      font-size: 15px;
+    }
+    .pills {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 8px;
+      margin-bottom: 28px;
+    }
+    .pill {
+      font-family: var(--mono);
+      font-size: 12px;
+      color: var(--muted);
+      background: var(--surface);
+      border: 1px solid var(--border);
+      padding: 5px 10px;
+    }
+    .pill strong { color: var(--text); font-weight: 600; }
+    .pill.ok strong { color: var(--ok); }
+    .cta-row { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 11px 22px;
+      font-size: 14px;
+      font-weight: 600;
+      border: 1px solid var(--border);
+      background: var(--elevated);
+      color: var(--text);
+      transition: background 0.15s, border-color 0.15s;
+      cursor: pointer;
+    }
+    .btn:hover { background: #272D38; border-color: #3A4152; }
+    .btn-primary {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #FFFFFF;
+    }
+    .btn-primary:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
+    .hero-note { margin-top: 14px; font-size: 12px; color: var(--dim); font-family: var(--mono); }
+
+    /* Sections */
+    section { padding: 52px 0; border-bottom: 1px solid var(--border); }
+    .sec-head { margin-bottom: 26px; }
+    .sec-head h2 { font-size: 20px; font-weight: 700; margin-bottom: 6px; }
+    .sec-head p { font-size: 14px; color: var(--muted); }
+
+    /* Feature Grid */
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+      gap: 14px;
+    }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      padding: 20px;
+    }
+    .card-tag {
+      display: inline-block;
+      font-family: var(--mono);
+      font-size: 11px;
+      color: #60A5FA;
+      background: #142033;
+      padding: 2px 8px;
+      margin-bottom: 10px;
+    }
+    .card-tag.ok { color: var(--ok); background: #112A22; }
+    .card-tag.warn { color: var(--warn); background: #2A2112; }
+    .card h3 { font-size: 15px; font-weight: 600; margin-bottom: 8px; }
+    .card p { font-size: 13.5px; color: var(--muted); }
+
+    /* Screenshots */
+    .shot-main {
+      width: 100%;
+      display: block;
+      border: 1px solid var(--border);
+      cursor: zoom-in;
+      margin-bottom: 14px;
+      background: var(--surface);
+    }
+    .shot-row {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+      gap: 14px;
+    }
+    .shot-item {
+      background: var(--surface);
+      border: 1px solid var(--border);
+    }
+    .shot-item img {
+      width: 100%;
+      display: block;
+      cursor: zoom-in;
+      border-bottom: 1px solid var(--border);
+    }
+    .shot-cap {
+      padding: 10px 14px;
+      font-size: 12.5px;
+      color: var(--muted);
+      font-family: var(--mono);
+    }
+
+    /* CLI & Tests */
+    .two-col {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+      gap: 14px;
+    }
+    .code-box {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      padding: 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .code-box h3 { font-size: 15px; font-weight: 600; }
+    .code-box p { font-size: 13.5px; color: var(--muted); }
+    pre {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      padding: 14px 16px;
+      overflow-x: auto;
+      font-family: var(--mono);
+      font-size: 12.5px;
+      line-height: 1.65;
+      color: var(--text);
+    }
+    pre .cmt { color: var(--dim); }
+    pre .cmd { color: #60A5FA; }
+    pre .ok { color: var(--ok); }
+    .test-list {
+      list-style: none;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      font-size: 13px;
+      color: var(--muted);
+    }
+    .test-list li {
+      padding: 6px 10px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      font-family: var(--mono);
+      font-size: 12px;
+    }
+    .test-list strong { color: var(--ok); font-weight: 600; }
+
+    /* Trust / Legal 2-col */
+    .legal-box {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      padding: 20px;
+    }
+    .legal-box h3 { font-size: 15px; margin-bottom: 8px; }
+    .legal-box p { font-size: 13.5px; color: var(--muted); margin-bottom: 12px; }
+    .legal-box a { font-family: var(--mono); font-size: 12.5px; color: #60A5FA; }
+    .legal-box a:hover { text-decoration: underline; }
+
+    /* Footer */
+    footer {
+      padding: 28px 0;
+      font-size: 12.5px;
+      color: var(--dim);
+    }
+    .foot-inner {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .foot-links { display: flex; gap: 18px; }
+    .foot-links a:hover { color: var(--text); }
+
+    /* Lightbox */
+    .lightbox {
+      position: fixed;
+      inset: 0;
+      background: rgba(10, 12, 16, 0.92);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+      z-index: 100;
+      cursor: zoom-out;
+    }
+    .lightbox.open { display: flex; }
+    .lightbox img { max-width: 96vw; max-height: 92vh; border: 1px solid var(--border); background: var(--bg); }
+
+    @media (max-width: 720px) {
+      .nav-links { display: none; }
+      .hero { padding: 44px 0 40px; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="container nav">
+      <div class="nav-left">
+        <a href="#" class="brand">
+          <img src="assets/logo.png" alt="KestrelWOL" />
+          <span>KESTRELWOL</span>
+        </a>
+        <a class="hub-link" href="https://carloscruzvalencia.github.io/" title="Volver al catálogo de aplicaciones">← Todas las apps</a>
+      </div>
+      <nav class="nav-links">
+        <a href="#modulos">Módulos</a>
+        <a href="#capturas">Capturas</a>
+        <a href="#cli">CLI y Tests</a>
+        <a href="#privacidad">Privacidad</a>
+        <a href="https://github.com/Carloscruzvalencia/KestrelWOL" target="_blank" rel="noopener">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main>
+    <section class="hero">
+      <div class="container">
+        <img class="hero-logo" src="assets/logo.png" alt="KestrelWOL — Industrial Remote Power" />
+        <h1>KESTRELWOL</h1>
+        <div class="hero-sub">Industrial Remote Power, Fleet Management &amp; Subnet Automation</div>
+        <p class="hero-desc">
+          Plataforma industrial y estrictamente local para el control de energía remoto, encendido masivo programado (Wake-on-LAN), auditoría forense SHA-256 y gestión de flotas en redes corporativas sin conexión a Internet.
+        </p>
+        <div class="pills">
+          <span class="pill"><strong>Windows</strong> 10 / 11 / Server</span>
+          <span class="pill"><strong>Python 3.10+</strong> · GUI + CLI</span>
+          <span class="pill ok"><strong>Air-Gapped</strong> · 0 % Telemetría</span>
+          <span class="pill"><strong>Licencia</strong> MIT</span>
+        </div>
+        <div class="cta-row">
+          <a class="btn btn-primary" href="https://github.com/Carloscruzvalencia/KestrelWOL/archive/refs/heads/main.zip">
+            Descargar última versión (.zip)
+          </a>
+          <a class="btn" href="https://github.com/Carloscruzvalencia/KestrelWOL" target="_blank" rel="noopener">
+            Ver código en GitHub
+          </a>
+        </div>
+        <div class="hero-note">Descomprime el .zip y ejecuta run.bat (o gui.pyw sin consola) · Sin instaladores ni binarios opacos</div>
+      </div>
+    </section>
+
+    <section id="modulos">
+      <div class="container">
+        <div class="sec-head">
+          <h2>Arquitectura y Módulos</h2>
+          <p>Seis áreas operativas diseñadas para entornos corporativos, laboratorios y redes aisladas.</p>
+        </div>
+        <div class="grid">
+          <article class="card">
+            <span class="card-tag">POWER · 250ms</span>
+            <h3>Protección Eléctrica Escalonada (Anti-Inrush)</h3>
+            <p>Emite Magic Packets UDP de 102 bytes con retardo escalonado de <code>250 ms</code> (ajustable) entre equipos para evitar picos de corriente simultáneos en regletas, magnetotérmicos y sistemas SAI al encender flotas completas.</p>
+          </article>
+          <article class="card">
+            <span class="card-tag ok">AUDIT · SHA-256</span>
+            <h3>Auditoría Forense Inmutable</h3>
+            <p>Registra localmente cada operación crítica mediante encadenamiento criptográfico <strong>SHA-256</strong> (<em>hash chaining</em>). Detecta de forma inmediata cualquier alteración manual del historial de eventos.</p>
+          </article>
+          <article class="card">
+            <span class="card-tag">ACCESS · 1-CLIC</span>
+            <h3>Acceso Directo RDP y Consola SSH</h3>
+            <p>Lanza sesiones de Escritorio Remoto (<code>mstsc</code>) o terminal SSH en un solo clic desde cada tarjeta. Incluye escáner ARP de subred, agrupación por zonas y sondeo de puertos abiertos (RDP, SSH, WEB, VNC).</p>
+          </article>
+          <article class="card">
+            <span class="card-tag warn">REMOTE · 30s</span>
+            <h3>Apagado y Reinicio Remoto Controlado</h3>
+            <p>Ejecuta apagados y reinicios remotos preventivos con aviso visible de <code>30 s</code> para proteger el trabajo abierto, junto con importación y exportación CSV sanitizada contra inyección de fórmulas (<code>CWE-1236</code>).</p>
+          </article>
+          <article class="card">
+            <span class="card-tag">SCHEDULER · TRAY</span>
+            <h3>Programador Semanal Desatendido</h3>
+            <p>Programa encendidos automáticos por días de la semana, hora y zona con prevención de disparos duplicados. Minimiza de forma limpia al <strong>System Tray</strong> de Windows para operar de forma continua en segundo plano.</p>
+          </article>
+          <article class="card">
+            <span class="card-tag">HEADLESS · CLI</span>
+            <h3>CLI Headless para Task Scheduler</h3>
+            <p>Utilidad desacoplada (<code>cli.py</code>) pensada para scripts corporativos y el Programador de Tareas de Windows: encendido global o por zona, ajuste de retardo eléctrico, diagnóstico de servicios y exportación CSV.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section id="capturas">
+      <div class="container">
+        <div class="sec-head">
+          <h2>Capturas de la Interfaz</h2>
+          <p>Interfaz oscura de alto contraste orientada a operación continua. Haz clic en cualquier vista para ampliarla.</p>
+        </div>
+        <img class="shot-main" src="assets/dashboard.svg" alt="KestrelWOL — Panel principal de flota y zonas" data-zoom />
+        <div class="shot-row">
+          <div class="shot-item">
+            <img src="assets/audit.svg" alt="KestrelWOL — Visor de auditoría forense SHA-256" data-zoom />
+            <div class="shot-cap">Auditoría forense inmutable con verificación de cadena SHA-256</div>
+          </div>
+          <div class="shot-item">
+            <img src="assets/scheduler.svg" alt="KestrelWOL — Programador semanal y control remoto" data-zoom />
+            <div class="shot-cap">Programador semanal desatendido en System Tray y control remoto 30s</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="cli">
+      <div class="container">
+        <div class="sec-head">
+          <h2>Automatización CLI y Suite de Tests</h2>
+          <p>Control completo desde terminal sin interfaz gráfica y verificación automatizada en menos de un segundo.</p>
+        </div>
+        <div class="two-col">
+          <div class="code-box">
+            <h3>CLI Headless (<code>cli.py</code>)</h3>
+            <p>Integración directa con scripts PowerShell y Windows Task Scheduler.</p>
+            <pre><span class="cmt"># Encender toda la flota con protección anti-inrush</span>
+<span class="cmd">python</span> cli.py --all --delay 0.50
+
+<span class="cmt"># Encender una zona concreta</span>
+<span class="cmd">python</span> cli.py --zone "Oficina A"
+
+<span class="cmt"># Comprobar puertos (RDP, SSH, WEB, VNC)</span>
+<span class="cmd">python</span> cli.py --check-services 192.168.10.10
+
+<span class="cmt"># Apagado / reinicio preventivo (aviso 30s)</span>
+<span class="cmd">python</span> cli.py --reboot 192.168.10.43
+
+<span class="cmt"># Exportar inventario CSV sanitizado</span>
+<span class="cmd">python</span> cli.py --export-csv "inventario.csv"</pre>
+          </div>
+          <div class="code-box">
+            <h3>Suite de Verificación (<code>tests/run_tests.py</code>)</h3>
+            <p>Pruebas unitarias con <code>unittest</code> para validar red, criptografía y persistencia local.</p>
+            <pre><span class="cmt"># Ejecutar la suite completa (&lt; 1 segundo)</span>
+<span class="cmd">python</span> tests/run_tests.py
+
+<span class="cmt"># Descubridor estándar de Python</span>
+<span class="cmd">python</span> -m unittest discover tests</pre>
+            <ul class="test-list">
+              <li><strong>OK</strong> test_wol_service.py — Regex IPv4/MAC y Magic Packet 102B</li>
+              <li><strong>OK</strong> test_audit_service.py — Encadenamiento SHA-256 anti-manipulación</li>
+              <li><strong>OK</strong> test_storage_service.py — Zonas canónicas y CSV CWE-1236</li>
+              <li><strong>OK</strong> test_scheduler_service.py — Reglas semanales sin duplicados</li>
+              <li><strong>OK</strong> test_system_service.py — Tabla ARP y exclusión de broadcasts</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="privacidad">
+      <div class="container">
+        <div class="sec-head">
+          <h2>Privacidad, Offline-First y Responsabilidad</h2>
+          <p>Código abierto auditable en texto plano y arquitectura Zero-Data desde el primer arranque.</p>
+        </div>
+        <div class="two-col">
+          <div class="legal-box">
+            <h3>Privacidad y Arquitectura 100 % Offline-First</h3>
+            <p>KestrelWOL opera bajo una arquitectura estrictamente <strong>local-first y Air-Gapped</strong>. No recopila datos personales, no incluye telemetría ni rastreadores, no utiliza cookies ni servicios en la nube y <strong>nunca extrae ni utiliza información del usuario para entrenar modelos de IA</strong>. Todo el inventario y los registros SHA-256 permanecen exclusivamente en tu dispositivo conforme al RGPD y la LOPDGDD.</p>
+            <a href="https://github.com/Carloscruzvalencia/KestrelWOL/blob/main/PRIVACY.md" target="_blank" rel="noopener">Leer PRIVACY.md →</a>
+          </div>
+          <div class="legal-box">
+            <h3>Relevo de Responsabilidad y Licencia MIT</h3>
+            <p>Esta herramienta ejecuta operaciones administrativas de red y energía (envío de paquetes Wake-on-LAN, acceso RDP/SSH y órdenes de apagado o reinicio remoto) bajo la exclusiva responsabilidad del operador autorizado de la red. El software se distribuye «tal cual» bajo <strong>Licencia MIT</strong>, sin garantías explícitas ni implícitas, preservando la atribución original en cualquier redistribución.</p>
+            <a href="https://github.com/Carloscruzvalencia/KestrelWOL/blob/main/LICENSE" target="_blank" rel="noopener">Leer LICENSE →</a>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="container foot-inner">
+      <div>KestrelWOL · Licencia MIT · 100 % Offline-First</div>
+      <div class="foot-links">
+        <a href="https://carloscruzvalencia.github.io/">Todas las apps</a>
+        <a href="https://github.com/Carloscruzvalencia/KestrelWOL/releases" target="_blank" rel="noopener">Releases</a>
+        <a href="mailto:a2carcruzinfo@gmail.com">a2carcruzinfo@gmail.com</a>
+      </div>
+    </div>
+  </footer>
+
+  <div class="lightbox" id="lightbox" aria-hidden="true">
+    <img id="lightbox-img" src="" alt="Vista ampliada" />
+  </div>
+
+  <script>
+    const lb = document.getElementById("lightbox");
+    const lbImg = document.getElementById("lightbox-img");
+    document.querySelectorAll("[data-zoom]").forEach((el) => {
+      el.addEventListener("click", () => {
+        lbImg.src = el.src;
+        lbImg.alt = el.alt || "Vista ampliada";
+        lb.classList.add("open");
+        lb.setAttribute("aria-hidden", "false");
+      });
+    });
+    const closeLightbox = () => {
+      lb.classList.remove("open");
+      lb.setAttribute("aria-hidden", "true");
+    };
+    lb.addEventListener("click", closeLightbox);
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") closeLightbox();
+    });
+  </script>
+</body>
+</html>

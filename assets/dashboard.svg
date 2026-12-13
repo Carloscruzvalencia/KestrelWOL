@@ -1,0 +1,171 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 680" width="1200" height="680">
+  <rect width="1200" height="680" fill="#0F1115"/>
+  <!-- Window Titlebar -->
+  <rect x="0" y="0" width="1200" height="36" fill="#161920"/>
+  <line x1="0" y1="36" x2="1200" y2="36" stroke="#262B36" stroke-width="1"/>
+  <rect x="16" y="10" width="16" height="16" rx="2" fill="#2563EB"/>
+  <text x="42" y="22" fill="#F3F4F6" font-family="Segoe UI, system-ui, sans-serif" font-size="12" font-weight="600">KestrelWOL — Control de Energía Remoto y Flota LAN</text>
+  <text x="1128" y="22" fill="#9CA3AF" font-family="Segoe UI, sans-serif" font-size="12">—</text>
+  <rect x="1152" y="13" width="9" height="9" fill="none" stroke="#9CA3AF" stroke-width="1.2"/>
+  <text x="1176" y="22" fill="#9CA3AF" font-family="Segoe UI, sans-serif" font-size="13">×</text>
+
+  <!-- App Header Bar -->
+  <rect x="20" y="52" width="1160" height="54" fill="#161920" stroke="#262B36" stroke-width="1"/>
+  <text x="38" y="76" fill="#F3F4F6" font-family="Segoe UI, system-ui, sans-serif" font-size="16" font-weight="700" letter-spacing="1.2">KESTRELWOL</text>
+  <text x="38" y="95" fill="#6B7280" font-family="Consolas, monospace" font-size="11">AIR-GAPPED · ANTI-INRUSH 250ms · SHA-256 AUDIT</text>
+  <rect x="748" y="65" width="124" height="28" fill="#1F242D" stroke="#262B36" stroke-width="1"/>
+  <text x="810" y="83" text-anchor="middle" fill="#F3F4F6" font-family="Segoe UI, sans-serif" font-size="12">Importar / CSV</text>
+  <rect x="882" y="65" width="122" height="28" fill="#1F242D" stroke="#262B36" stroke-width="1"/>
+  <text x="943" y="83" text-anchor="middle" fill="#F3F4F6" font-family="Segoe UI, sans-serif" font-size="12">Auditoría Log</text>
+  <rect x="1014" y="65" width="148" height="28" fill="#2563EB"/>
+  <text x="1088" y="83" text-anchor="middle" fill="#FFFFFF" font-family="Segoe UI, sans-serif" font-size="12" font-weight="600">Encender Todos (6)</text>
+
+  <!-- Add Device & ARP Scanner Bar -->
+  <rect x="20" y="118" width="1160" height="48" fill="#161920" stroke="#262B36" stroke-width="1"/>
+  <rect x="34" y="128" width="210" height="28" fill="#0F1115" stroke="#262B36" stroke-width="1"/>
+  <text x="44" y="146" fill="#6B7280" font-family="Consolas, monospace" font-size="11.5">Nombre: WKST-PROD-07</text>
+  <rect x="254" y="128" width="190" height="28" fill="#0F1115" stroke="#262B36" stroke-width="1"/>
+  <text x="264" y="146" fill="#6B7280" font-family="Consolas, monospace" font-size="11.5">MAC: 00:1B:44:11:3A:B7</text>
+  <rect x="454" y="128" width="160" height="28" fill="#0F1115" stroke="#262B36" stroke-width="1"/>
+  <text x="464" y="146" fill="#6B7280" font-family="Consolas, monospace" font-size="11.5">IP: 192.168.10.47</text>
+  <rect x="624" y="128" width="160" height="28" fill="#0F1115" stroke="#262B36" stroke-width="1"/>
+  <text x="634" y="146" fill="#9CA3AF" font-family="Segoe UI, sans-serif" font-size="11.5">Zona: Oficina A ▾</text>
+  <rect x="796" y="128" width="180" height="28" fill="#1F242D" stroke="#262B36" stroke-width="1"/>
+  <text x="886" y="146" text-anchor="middle" fill="#F3F4F6" font-family="Segoe UI, sans-serif" font-size="12">Escanear Red (ARP)</text>
+  <rect x="986" y="128" width="176" height="28" fill="#2563EB"/>
+  <text x="1074" y="146" text-anchor="middle" fill="#FFFFFF" font-family="Segoe UI, sans-serif" font-size="12" font-weight="600">+ Registrar Equipo</text>
+
+  <!-- Zone Toolbar -->
+  <rect x="20" y="178" width="1160" height="40" fill="#161920" stroke="#262B36" stroke-width="1"/>
+  <rect x="34" y="185" width="84" height="26" fill="#2563EB"/>
+  <text x="76" y="202" text-anchor="middle" fill="#FFFFFF" font-family="Segoe UI, sans-serif" font-size="11.5" font-weight="600">Todos (6)</text>
+  <rect x="126" y="185" width="106" height="26" fill="#1F242D" stroke="#262B36" stroke-width="1"/>
+  <text x="179" y="202" text-anchor="middle" fill="#9CA3AF" font-family="Segoe UI, sans-serif" font-size="11.5">Oficina A (3)</text>
+  <rect x="240" y="185" width="116" height="26" fill="#1F242D" stroke="#262B36" stroke-width="1"/>
+  <text x="298" y="202" text-anchor="middle" fill="#9CA3AF" font-family="Segoe UI, sans-serif" font-size="11.5">Servidores (2)</text>
+  <rect x="364" y="185" width="118" height="26" fill="#1F242D" stroke="#262B36" stroke-width="1"/>
+  <text x="423" y="202" text-anchor="middle" fill="#9CA3AF" font-family="Segoe UI, sans-serif" font-size="11.5">Laboratorio (1)</text>
+  <text x="974" y="202" fill="#10B981" font-family="Consolas, monospace" font-size="11.5">ONLINE: 4  |  OFFLINE: 2</text>
+
+  <!-- Device Cards Grid (2 rows x 3 cols) -->
+  <!-- Card 1 -->
+  <rect x="20" y="232" width="374" height="196" fill="#161920" stroke="#262B36" stroke-width="1"/>
+  <circle cx="40" cy="256" r="5" fill="#10B981"/>
+  <text x="54" y="260" fill="#F3F4F6" font-family="Segoe UI, sans-serif" font-size="14" font-weight="700">SRV-DOMAIN-01</text>
+  <rect x="294" y="244" width="84" height="22" fill="#142033"/>
+  <text x="336" y="259" text-anchor="middle" fill="#60A5FA" font-family="Consolas, monospace" font-size="10.5">SERVIDORES</text>
+  <text x="36" y="288" fill="#9CA3AF" font-family="Consolas, monospace" font-size="12">IP  : 192.168.10.10</text>
+  <text x="36" y="308" fill="#9CA3AF" font-family="Consolas, monospace" font-size="12">MAC : 3C:FD:FE:9E:12:A0</text>
+  <text x="36" y="328" fill="#10B981" font-family="Consolas, monospace" font-size="11.5">ESTADO: ONLINE · RDP 3389 · SSH 22</text>
+  <line x1="36" y1="346" x2="378" y2="346" stroke="#262B36" stroke-width="1"/>
+  <rect x="36" y="360" width="80" height="28" fill="#2563EB"/>
+  <text x="76" y="378" text-anchor="middle" fill="#FFFFFF" font-family="Segoe UI, sans-serif" font-size="11.5" font-weight="600">WOL</text>
+  <rect x="124" y="360" width="76" height="28" fill="#1F242D" stroke="#262B36" stroke-width="1"/>
+  <text x="162" y="378" text-anchor="middle" fill="#F3F4F6" font-family="Consolas, monospace" font-size="11">RDP</text>
+  <rect x="208" y="360" width="76" height="28" fill="#1F242D" stroke="#262B36" stroke-width="1"/>
+  <text x="246" y="378" text-anchor="middle" fill="#F3F4F6" font-family="Consolas, monospace" font-size="11">SSH</text>
+  <rect x="292" y="360" width="86" height="28" fill="#1F242D" stroke="#262B36" stroke-width="1"/>
+  <text x="335" y="378" text-anchor="middle" fill="#F59E0B" font-family="Segoe UI, sans-serif" font-size="11">Remoto</text>
+  <text x="36" y="412" fill="#6B7280" font-family="Consolas, monospace" font-size="10.5">Programado: L-V 07:30 · Último ping: 1.2ms</text>
+
+  <!-- Card 2 -->
+  <rect x="413" y="232" width="374" height="196" fill="#161920" stroke="#262B36" stroke-width="1"/>
+  <circle cx="433" cy="256" r="5" fill="#10B981"/>
+  <text x="447" y="260" fill="#F3F4F6" font-family="Segoe UI, sans-serif" font-size="14" font-weight="700">SRV-BACKUP-02</text>
+  <rect x="687" y="244" width="84" height="22" fill="#142033"/>
+  <text x="729" y="259" text-anchor="middle" fill="#60A5FA" font-family="Consolas, monospace" font-size="10.5">SERVIDORES</text>
+  <text x="429" y="288" fill="#9CA3AF" font-family="Consolas, monospace" font-size="12">IP  : 192.168.10.11</text>
+  <text x="429" y="308" fill="#9CA3AF" font-family="Consolas, monospace" font-size="12">MAC : 3C:FD:FE:9E:14:C8</text>
+  <text x="429" y="328" fill="#10B981" font-family="Consolas, monospace" font-size="11.5">ESTADO: ONLINE · SSH 22 · SMB 445</text>
+  <line x1="429" y1="346" x2="771" y2="346" stroke="#262B36" stroke-width="1"/>
+  <rect x="429" y="360" width="80" height="28" fill="#2563EB"/>
+  <text x="469" y="378" text-anchor="middle" fill="#FFFFFF" font-family="Segoe UI, sans-serif" font-size="11.5" font-weight="600">WOL</text>
+  <rect x="517" y="360" width="76" height="28" fill="#1F242D" stroke="#262B36" stroke-width="1"/>
+  <text x="555" y="378" text-anchor="middle" fill="#F3F4F6" font-family="Consolas, monospace" font-size="11">RDP</text>
+  <rect x="601" y="360" width="76" height="28" fill="#1F242D" stroke="#262B36" stroke-width="1"/>
+  <text x="639" y="378" text-anchor="middle" fill="#F3F4F6" font-family="Consolas, monospace" font-size="11">SSH</text>
+  <rect x="685" y="360" width="86" height="28" fill="#1F242D" stroke="#262B36" stroke-width="1"/>
+  <text x="728" y="378" text-anchor="middle" fill="#F59E0B" font-family="Segoe UI, sans-serif" font-size="11">Remoto</text>
+  <text x="429" y="412" fill="#6B7280" font-family="Consolas, monospace" font-size="10.5">Programado: L-D 02:00 · Último ping: 0.9ms</text>
+
+  <!-- Card 3 -->
+  <rect x="806" y="232" width="374" height="196" fill="#161920" stroke="#262B36" stroke-width="1"/>
+  <circle cx="826" cy="256" r="5" fill="#6B7280"/>
+  <text x="840" y="260" fill="#F3F4F6" font-family="Segoe UI, sans-serif" font-size="14" font-weight="700">WKST-CAD-01</text>
+  <rect x="1080" y="244" width="84" height="22" fill="#142033"/>
+  <text x="1122" y="259" text-anchor="middle" fill="#60A5FA" font-family="Consolas, monospace" font-size="10.5">OFICINA A</text>
+  <text x="822" y="288" fill="#9CA3AF" font-family="Consolas, monospace" font-size="12">IP  : 192.168.10.41</text>
+  <text x="822" y="308" fill="#9CA3AF" font-family="Consolas, monospace" font-size="12">MAC : D8:BB:C1:42:8E:19</text>
+  <text x="822" y="328" fill="#6B7280" font-family="Consolas, monospace" font-size="11.5">ESTADO: OFFLINE · LISTO PARA MAGIC PACKET</text>
+  <line x1="822" y1="346" x2="1164" y2="346" stroke="#262B36" stroke-width="1"/>
+  <rect x="822" y="360" width="80" height="28" fill="#2563EB"/>
+  <text x="862" y="378" text-anchor="middle" fill="#FFFFFF" font-family="Segoe UI, sans-serif" font-size="11.5" font-weight="600">WOL</text>
+  <rect x="910" y="360" width="76" height="28" fill="#1F242D" stroke="#262B36" stroke-width="1"/>
+  <text x="948" y="378" text-anchor="middle" fill="#6B7280" font-family="Consolas, monospace" font-size="11">RDP</text>
+  <rect x="994" y="360" width="76" height="28" fill="#1F242D" stroke="#262B36" stroke-width="1"/>
+  <text x="1032" y="378" text-anchor="middle" fill="#6B7280" font-family="Consolas, monospace" font-size="11">SSH</text>
+  <rect x="1078" y="360" width="86" height="28" fill="#1F242D" stroke="#262B36" stroke-width="1"/>
+  <text x="1121" y="378" text-anchor="middle" fill="#9CA3AF" font-family="Segoe UI, sans-serif" font-size="11">Horario</text>
+  <text x="822" y="412" fill="#6B7280" font-family="Consolas, monospace" font-size="10.5">Programado: L-V 08:15 · Retardo: 250ms</text>
+
+  <!-- Card 4 -->
+  <rect x="20" y="444" width="374" height="176" fill="#161920" stroke="#262B36" stroke-width="1"/>
+  <circle cx="40" cy="468" r="5" fill="#10B981"/>
+  <text x="54" y="472" fill="#F3F4F6" font-family="Segoe UI, sans-serif" font-size="14" font-weight="700">WKST-CAD-02</text>
+  <rect x="294" y="456" width="84" height="22" fill="#142033"/>
+  <text x="336" y="471" text-anchor="middle" fill="#60A5FA" font-family="Consolas, monospace" font-size="10.5">OFICINA A</text>
+  <text x="36" y="500" fill="#9CA3AF" font-family="Consolas, monospace" font-size="12">IP  : 192.168.10.42</text>
+  <text x="36" y="520" fill="#9CA3AF" font-family="Consolas, monospace" font-size="12">MAC : D8:BB:C1:42:8E:20</text>
+  <text x="36" y="540" fill="#10B981" font-family="Consolas, monospace" font-size="11.5">ESTADO: ONLINE · RDP 3389</text>
+  <rect x="36" y="564" width="80" height="28" fill="#2563EB"/>
+  <text x="76" y="582" text-anchor="middle" fill="#FFFFFF" font-family="Segoe UI, sans-serif" font-size="11.5" font-weight="600">WOL</text>
+  <rect x="124" y="564" width="76" height="28" fill="#1F242D" stroke="#262B36" stroke-width="1"/>
+  <text x="162" y="582" text-anchor="middle" fill="#F3F4F6" font-family="Consolas, monospace" font-size="11">RDP</text>
+  <rect x="208" y="564" width="76" height="28" fill="#1F242D" stroke="#262B36" stroke-width="1"/>
+  <text x="246" y="582" text-anchor="middle" fill="#F3F4F6" font-family="Consolas, monospace" font-size="11">SSH</text>
+  <rect x="292" y="564" width="86" height="28" fill="#1F242D" stroke="#262B36" stroke-width="1"/>
+  <text x="335" y="582" text-anchor="middle" fill="#F59E0B" font-family="Segoe UI, sans-serif" font-size="11">Remoto</text>
+
+  <!-- Card 5 -->
+  <rect x="413" y="444" width="374" height="176" fill="#161920" stroke="#262B36" stroke-width="1"/>
+  <circle cx="433" cy="468" r="5" fill="#10B981"/>
+  <text x="447" y="472" fill="#F3F4F6" font-family="Segoe UI, sans-serif" font-size="14" font-weight="700">WKST-QA-03</text>
+  <rect x="687" y="456" width="84" height="22" fill="#142033"/>
+  <text x="729" y="471" text-anchor="middle" fill="#60A5FA" font-family="Consolas, monospace" font-size="10.5">OFICINA A</text>
+  <text x="429" y="500" fill="#9CA3AF" font-family="Consolas, monospace" font-size="12">IP  : 192.168.10.43</text>
+  <text x="429" y="520" fill="#9CA3AF" font-family="Consolas, monospace" font-size="12">MAC : B4:2E:99:1A:7C:04</text>
+  <text x="429" y="540" fill="#10B981" font-family="Consolas, monospace" font-size="11.5">ESTADO: ONLINE · RDP 3389 · WEB 80</text>
+  <rect x="429" y="564" width="80" height="28" fill="#2563EB"/>
+  <text x="469" y="582" text-anchor="middle" fill="#FFFFFF" font-family="Segoe UI, sans-serif" font-size="11.5" font-weight="600">WOL</text>
+  <rect x="517" y="564" width="76" height="28" fill="#1F242D" stroke="#262B36" stroke-width="1"/>
+  <text x="555" y="582" text-anchor="middle" fill="#F3F4F6" font-family="Consolas, monospace" font-size="11">RDP</text>
+  <rect x="601" y="564" width="76" height="28" fill="#1F242D" stroke="#262B36" stroke-width="1"/>
+  <text x="639" y="582" text-anchor="middle" fill="#F3F4F6" font-family="Consolas, monospace" font-size="11">SSH</text>
+  <rect x="685" y="564" width="86" height="28" fill="#1F242D" stroke="#262B36" stroke-width="1"/>
+  <text x="728" y="582" text-anchor="middle" fill="#F59E0B" font-family="Segoe UI, sans-serif" font-size="11">Remoto</text>
+
+  <!-- Card 6 -->
+  <rect x="806" y="444" width="374" height="176" fill="#161920" stroke="#262B36" stroke-width="1"/>
+  <circle cx="826" cy="468" r="5" fill="#6B7280"/>
+  <text x="840" y="472" fill="#F3F4F6" font-family="Segoe UI, sans-serif" font-size="14" font-weight="700">LAB-BENCH-01</text>
+  <rect x="1070" y="456" width="94" height="22" fill="#142033"/>
+  <text x="1117" y="471" text-anchor="middle" fill="#60A5FA" font-family="Consolas, monospace" font-size="10.5">LABORATORIO</text>
+  <text x="822" y="500" fill="#9CA3AF" font-family="Consolas, monospace" font-size="12">IP  : 192.168.20.15</text>
+  <text x="822" y="520" fill="#9CA3AF" font-family="Consolas, monospace" font-size="12">MAC : 70:85:C2:55:9D:31</text>
+  <text x="822" y="540" fill="#6B7280" font-family="Consolas, monospace" font-size="11.5">ESTADO: OFFLINE · AISLADO SUBRED VLAN 20</text>
+  <rect x="822" y="564" width="80" height="28" fill="#2563EB"/>
+  <text x="862" y="582" text-anchor="middle" fill="#FFFFFF" font-family="Segoe UI, sans-serif" font-size="11.5" font-weight="600">WOL</text>
+  <rect x="910" y="564" width="76" height="28" fill="#1F242D" stroke="#262B36" stroke-width="1"/>
+  <text x="948" y="582" text-anchor="middle" fill="#6B7280" font-family="Consolas, monospace" font-size="11">RDP</text>
+  <rect x="994" y="564" width="76" height="28" fill="#1F242D" stroke="#262B36" stroke-width="1"/>
+  <text x="1032" y="582" text-anchor="middle" fill="#6B7280" font-family="Consolas, monospace" font-size="11">SSH</text>
+  <rect x="1078" y="564" width="86" height="28" fill="#1F242D" stroke="#262B36" stroke-width="1"/>
+  <text x="1121" y="582" text-anchor="middle" fill="#9CA3AF" font-family="Segoe UI, sans-serif" font-size="11">Horario</text>
+
+  <!-- Bottom Status Bar -->
+  <rect x="0" y="644" width="1200" height="36" fill="#161920"/>
+  <line x1="0" y1="644" x2="1200" y2="644" stroke="#262B36" stroke-width="1"/>
+  <text x="20" y="666" fill="#10B981" font-family="Consolas, monospace" font-size="11">● SHA-256 AUDIT CHAIN: VERIFICADA (142 eventos)</text>
+  <text x="440" y="666" fill="#9CA3AF" font-family="Consolas, monospace" font-size="11">SYSTEM TRAY: ACTIVO · PROGRAMADOR: 4 REGLAS</text>
+  <text x="955" y="666" fill="#6B7280" font-family="Consolas, monospace" font-size="11">LOCAL-FIRST · 0 % TELEMETRÍA</text>
+</svg>

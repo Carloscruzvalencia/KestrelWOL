@@ -1,0 +1,64 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 560" width="960" height="560">
+  <rect width="960" height="560" fill="#0F1115"/>
+  <!-- Header -->
+  <rect x="0" y="0" width="960" height="56" fill="#161920"/>
+  <line x1="0" y1="56" x2="960" y2="56" stroke="#262B36" stroke-width="1"/>
+  <text x="24" y="34" fill="#F3F4F6" font-family="Segoe UI, system-ui, sans-serif" font-size="15" font-weight="700">Programador Semanal Desatendido y Control Remoto</text>
+  <rect x="734" y="14" width="202" height="28" fill="#1F242D" stroke="#262B36" stroke-width="1"/>
+  <text x="835" y="32" text-anchor="middle" fill="#9CA3AF" font-family="Consolas, monospace" font-size="11">SYSTEM TRAY: SEGUNDO PLANO</text>
+
+  <!-- Left Panel: Weekly Scheduler -->
+  <rect x="24" y="76" width="540" height="456" fill="#161920" stroke="#262B36" stroke-width="1"/>
+  <text x="44" y="106" fill="#F3F4F6" font-family="Segoe UI, sans-serif" font-size="14" font-weight="600">Reglas de Encendido Programado</text>
+  <text x="44" y="126" fill="#6B7280" font-family="Consolas, monospace" font-size="11">Anti-inrush escalonado: 250ms entre Magic Packets</text>
+
+  <!-- Rule 1 -->
+  <rect x="44" y="146" width="500" height="86" fill="#1F242D" stroke="#262B36" stroke-width="1"/>
+  <text x="60" y="172" fill="#F3F4F6" font-family="Segoe UI, sans-serif" font-size="13" font-weight="600">Zona: Servidores</text>
+  <text x="454" y="172" fill="#10B981" font-family="Consolas, monospace" font-size="12" font-weight="600">ACTIVA</text>
+  <text x="60" y="196" fill="#9CA3AF" font-family="Consolas, monospace" font-size="12">Hora: 07:30  ·  Días: L  M  X  J  V</text>
+  <text x="60" y="216" fill="#6B7280" font-family="Consolas, monospace" font-size="11">Prevención de disparo duplicado · Retardo 250ms</text>
+
+  <!-- Rule 2 -->
+  <rect x="44" y="246" width="500" height="86" fill="#1F242D" stroke="#262B36" stroke-width="1"/>
+  <text x="60" y="272" fill="#F3F4F6" font-family="Segoe UI, sans-serif" font-size="13" font-weight="600">Zona: Oficina A</text>
+  <text x="454" y="272" fill="#10B981" font-family="Consolas, monospace" font-size="12" font-weight="600">ACTIVA</text>
+  <text x="60" y="296" fill="#9CA3AF" font-family="Consolas, monospace" font-size="12">Hora: 08:15  ·  Días: L  M  X  J  V</text>
+  <text x="60" y="316" fill="#6B7280" font-family="Consolas, monospace" font-size="11">3 equipos registrados · Emisión UDP Broadcast :9</text>
+
+  <!-- Rule 3 -->
+  <rect x="44" y="346" width="500" height="86" fill="#13161C" stroke="#262B36" stroke-width="1"/>
+  <text x="60" y="372" fill="#9CA3AF" font-family="Segoe UI, sans-serif" font-size="13" font-weight="600">Zona: Laboratorio</text>
+  <text x="444" y="372" fill="#6B7280" font-family="Consolas, monospace" font-size="12">PAUSADA</text>
+  <text x="60" y="396" fill="#6B7280" font-family="Consolas, monospace" font-size="12">Hora: 09:00  ·  Días: S  D</text>
+  <text x="60" y="416" fill="#6B7280" font-family="Consolas, monospace" font-size="11">Mantenimiento de fin de semana bajo demanda</text>
+
+  <rect x="44" y="454" width="220" height="32" fill="#2563EB"/>
+  <text x="154" y="474" text-anchor="middle" fill="#FFFFFF" font-family="Segoe UI, sans-serif" font-size="12" font-weight="600">+ Nueva Regla Horaria</text>
+
+  <!-- Right Panel: Remote Power Control -->
+  <rect x="584" y="76" width="352" height="456" fill="#161920" stroke="#262B36" stroke-width="1"/>
+  <text x="604" y="106" fill="#F3F4F6" font-family="Segoe UI, sans-serif" font-size="14" font-weight="600">Control Remoto Preventivo</text>
+  <text x="604" y="126" fill="#6B7280" font-family="Consolas, monospace" font-size="11">Objetivo: WKST-QA-03 (192.168.10.43)</text>
+
+  <rect x="604" y="148" width="312" height="72" fill="#1F242D" stroke="#262B36" stroke-width="1"/>
+  <text x="620" y="174" fill="#F3F4F6" font-family="Segoe UI, sans-serif" font-size="12.5" font-weight="600">Acceso Directo 1-Clic</text>
+  <rect x="620" y="186" width="132" height="24" fill="#2563EB"/>
+  <text x="686" y="202" text-anchor="middle" fill="#FFFFFF" font-family="Consolas, monospace" font-size="11">Abrir RDP (mstsc)</text>
+  <rect x="762" y="186" width="138" height="24" fill="#0F1115" stroke="#262B36" stroke-width="1"/>
+  <text x="831" y="202" text-anchor="middle" fill="#F3F4F6" font-family="Consolas, monospace" font-size="11">Consola SSH</text>
+
+  <rect x="604" y="236" width="312" height="168" fill="#1F242D" stroke="#262B36" stroke-width="1"/>
+  <text x="620" y="262" fill="#F59E0B" font-family="Consolas, monospace" font-size="11.5" font-weight="600">ENERGÍA REMOTA (AVISO 30s)</text>
+  <text x="620" y="286" fill="#9CA3AF" font-family="Segoe UI, sans-serif" font-size="12">Notifica al usuario en pantalla durante</text>
+  <text x="620" y="304" fill="#9CA3AF" font-family="Segoe UI, sans-serif" font-size="12">30 segundos antes de ejecutar la orden.</text>
+  <rect x="620" y="322" width="280" height="30" fill="#2A2112" stroke="#F59E0B" stroke-width="1"/>
+  <text x="760" y="341" text-anchor="middle" fill="#F59E0B" font-family="Segoe UI, sans-serif" font-size="12" font-weight="600">Reiniciar Equipo (30s)</text>
+  <rect x="620" y="362" width="280" height="30" fill="#0F1115" stroke="#262B36" stroke-width="1"/>
+  <text x="760" y="381" text-anchor="middle" fill="#F3F4F6" font-family="Segoe UI, sans-serif" font-size="12">Apagar Equipo (30s)</text>
+
+  <rect x="604" y="420" width="312" height="88" fill="#0F1115" stroke="#262B36" stroke-width="1"/>
+  <text x="620" y="446" fill="#6B7280" font-family="Consolas, monospace" font-size="11">SERVICIOS DETECTADOS</text>
+  <text x="620" y="470" fill="#10B981" font-family="Consolas, monospace" font-size="11.5">● RDP :3389   ● WEB :80</text>
+  <text x="620" y="492" fill="#6B7280" font-family="Consolas, monospace" font-size="11">○ SSH :22     ○ VNC :5900</text>
+</svg>
