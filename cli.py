@@ -1,13 +1,15 @@
 """
-KestrelWOL - Command Line Interface (cli.py)
+KestrelWOL - Command Line Interface & Background Daemon (cli.py)
 Automated and headless machine wake utility with safety compliance (Anti-inrush delay & audit logging).
 """
 
 import argparse
 from pathlib import Path
+import signal
 import sys
+import threading
 from typing import Any, Dict, List, Optional
-from services import AuditService, StorageService, SystemService, WolService
+from services import AuditService, MonitorService, SchedulerService, StorageService, SystemService, WolService
 
 if sys.stdout is not None:
     try:
@@ -19,7 +21,8 @@ if sys.stdout is not None:
 def wake_machines(
     machines_list: Optional[List[Dict[str, Any]]] = None,
     target_zone: Optional[str] = None,
-    staggered_delay: float = 0.25
+    staggered_delay: float = 0.25,
+    interface_ip: Optional[str] = None,
 ) -> None:
     """
     Despierta los equipos registrados aplicando las directivas de seguridad:
@@ -28,7 +31,8 @@ def wake_machines(
     """
     storage = StorageService()
     audit = AuditService()
-    wol = WolService(audit_service=audit)
+    chosen_iface = interface_ip if interface_ip is not None else storage.get_preferred_interface()
+    wol = WolService(audit_service=audit, default_interface_ip=chosen_iface)
 
     if machines_list is None:
         machines_list = storage.load_machines()
@@ -61,79 +65,149 @@ def list_machines() -> None:
         print("[i] No hay equipos registrados en machines.json.")
         return
 
-    print(f"\n{'NOMBRE':<22} {'IP':<16} {'MAC':<18} {'ZONA':<14}")
-    print("-" * 72)
+    print(f"\n{'NOMBRE':<22} {'IP':<16} {'MAC':<18} {'ZONA':<14} {'APAGADO':<12}")
+    print("-" * 86)
     for m in machines:
         name = m.get("name", "N/A")
         ip = m.get("ip", "N/A")
         mac = m.get("mac", "N/A")
         zone = m.get("zone", "General")
-        print(f"{name:<22} {ip:<16} {mac:<18} {zone:<14}")
+        method = m.get("shutdown_method", "rpc")
+        print(f"{name:<22} {ip:<16} {mac:<18} {zone:<14} {method:<12}")
     print()
+
+
+def list_interfaces() -> None:
+    """Muestra las interfaces de red IPv4 detectadas indicando si son físicas o virtuales."""
+    interfaces = SystemService.get_network_interfaces()
+    if not interfaces:
+        print("[i] No se detectaron interfaces IPv4 activas.")
+        return
+
+    print(f"\n{'IP LOCAL':<16} {'TIPO':<9} {'SUBRED':<18} {'ADAPTADOR'}")
+    print("-" * 76)
+    for nic in interfaces:
+        kind = "Virtual" if nic.get("is_virtual") else "Física"
+        print(f"{nic.get('ip', ''):<16} {kind:<9} {nic.get('network', ''):<18} {nic.get('name', '')}")
+    print()
+
+
+def run_daemon(reload_interval: float = 30.0, interface_ip: Optional[str] = None) -> None:
+    """
+    Ejecuta el motor de horarios (SchedulerService) y monitorización (MonitorService)
+    de forma desatendida sin interfaz gráfica ni sesión de usuario abierta.
+    """
+    storage = StorageService()
+    audit = AuditService()
+    chosen_iface = interface_ip if interface_ip is not None else storage.get_preferred_interface()
+    wol = WolService(audit_service=audit, default_interface_ip=chosen_iface)
+    stop_event = threading.Event()
+
+    monitor = MonitorService(audit_service=audit)
+
+    def _on_scheduled_wake(machine: Dict[str, Any]) -> None:
+        ok, _ = wol.wake_single(machine)
+        if ok:
+            monitor.track_power_transition(machine, expected_status="online")
+
+    scheduler = SchedulerService(
+        on_trigger_wake=_on_scheduled_wake,
+        audit_service=audit,
+    )
+
+    def _handle_signal(_signum, _frame) -> None:
+        stop_event.set()
+
+    for sig in (signal.SIGINT, signal.SIGTERM):
+        try:
+            signal.signal(sig, _handle_signal)
+        except Exception:
+            pass
+
+    machines = storage.load_machines()
+    monitor.set_machines(machines)
+    scheduler.set_machines(machines)
+    monitor.start()
+    scheduler.start()
+
+    audit.log("DAEMON_START", status="SUCCESS", details=f"Modo --daemon activo ({len(machines)} equipos)")
+    if sys.stdout is not None:
+        print(f"[OK] KestrelWOL Daemon iniciado ({len(machines)} equipos monitorizados). Ctrl+C para detener.", flush=True)
+
+    try:
+        while not stop_event.wait(timeout=reload_interval):
+            latest = storage.load_machines()
+            monitor.set_machines(latest)
+            scheduler.set_machines(latest)
+    finally:
+        scheduler.stop()
+        monitor.stop()
+        audit.log("DAEMON_STOP", status="SUCCESS", details="Modo --daemon detenido limpiamente")
 
 
 def main():
     parser = argparse.ArgumentParser(
         prog="kestrelwol",
-        description="KestrelWOL - Herramienta CLI de encendido remoto seguro y telemetría de red"
+        description="KestrelWOL - Herramienta CLI/Daemon de encendido remoto seguro y telemetría de red"
     )
-    parser.add_argument(
-        "--all",
-        action="store_true",
-        help="Enciende todos los equipos activos registrados"
-    )
-    parser.add_argument(
-        "--zone",
-        type=str,
-        default=None,
-        help="Filtra y enciende únicamente los equipos pertenecientes a una zona específica"
-    )
-    parser.add_argument(
-        "--delay",
-        type=float,
-        default=0.25,
-        help="Retardo en segundos entre envíos UDP (anti-inrush current, defecto: 0.25s)"
-    )
-    parser.add_argument(
-        "--list",
-        action="store_true",
-        help="Lista todos los equipos configurados"
-    )
-    parser.add_argument(
-        "--import-csv",
-        type=str,
-        default=None,
-        help="Ruta a un archivo CSV para importar y fusionar equipos"
-    )
-    parser.add_argument(
-        "--export-csv",
-        type=str,
-        default=None,
-        help="Ruta de destino para exportar el inventario de equipos a CSV"
-    )
-    parser.add_argument(
-        "--check-services",
-        type=str,
-        default=None,
-        help="Comprueba puertos y servicios activos en la IP indicada (RDP, SSH, WEB, VNC)"
-    )
-    parser.add_argument(
-        "--shutdown",
-        type=str,
-        default=None,
-        help="Ordena el apagado remoto controlado (30s) a la IP especificada"
-    )
-    parser.add_argument(
-        "--reboot",
-        type=str,
-        default=None,
-        help="Ordena el reinicio remoto controlado (30s) a la IP especificada"
-    )
+    parser.add_argument("--all", action="store_true", help="Enciende todos los equipos activos registrados")
+    parser.add_argument("--zone", type=str, default=None, help="Filtra y enciende únicamente una zona específica")
+    parser.add_argument("--delay", type=float, default=0.25, help="Retardo en segundos entre envíos UDP (defecto: 0.25s)")
+    parser.add_argument("--list", action="store_true", help="Lista todos los equipos configurados")
+    parser.add_argument("--import-csv", type=str, default=None, help="Ruta a un archivo CSV para importar equipos")
+    parser.add_argument("--export-csv", type=str, default=None, help="Ruta de destino para exportar inventario a CSV")
+    parser.add_argument("--check-services", type=str, default=None, help="Comprueba puertos RDP, SSH, WEB, VNC en una IP")
+    parser.add_argument("--shutdown", type=str, default=None, help="Ordena apagado remoto a la IP especificada")
+    parser.add_argument("--reboot", type=str, default=None, help="Ordena reinicio remoto a la IP especificada")
+    parser.add_argument("--method", type=str, default="rpc", choices=["rpc", "ssh_linux", "ssh_windows"], help="Método para --shutdown/--reboot (defecto: rpc)")
+    parser.add_argument("--ssh-user", type=str, default=None, help="Usuario SSH opcional para --shutdown/--reboot")
+    parser.add_argument("--ssh-key", type=str, default=None, help="Ruta a llave privada SSH para --shutdown/--reboot")
+    parser.add_argument("--daemon", action="store_true", help="Ejecuta horarios y monitorización en segundo plano sin GUI")
+    parser.add_argument("--install-service", action="store_true", help="Instala el daemon al arranque de Windows (NSSM o Tarea SYSTEM)")
+    parser.add_argument("--uninstall-service", action="store_true", help="Desinstala el servicio/tarea de fondo de Windows")
+    parser.add_argument("--service-status", action="store_true", help="Muestra el estado del servicio/daemon de Windows")
+    parser.add_argument("--verify-audit", action="store_true", help="Verifica la cadena criptográfica SHA-256 de audit.log")
+    parser.add_argument("--wake-mac", type=str, default=None, help="Envía un Magic Packet directo a una MAC sin registro previo")
+    parser.add_argument("--ip", type=str, default=None, help="IP opcional asociada a --wake-mac para broadcast dirigido")
+    parser.add_argument("--subnet-mask", type=str, default=None, help="Máscara/CIDR opcional para --wake-mac (ej. /23)")
+    parser.add_argument("--interface", type=str, default=None, help="IP local de la NIC de salida para enlazar sockets WoL (o 'auto')")
+    parser.add_argument("--list-interfaces", action="store_true", help="Lista las interfaces IPv4 locales detectadas (físicas y virtuales)")
 
     args = parser.parse_args()
     storage = StorageService()
+    effective_iface = args.interface if args.interface is not None else storage.get_preferred_interface()
 
-    if args.list:
+    if args.daemon:
+        run_daemon(interface_ip=effective_iface)
+    elif args.list_interfaces:
+        list_interfaces()
+    elif args.verify_audit:
+        res = AuditService.verify_integrity()
+        print(f"[{'+' if res['valid'] else '!'}] {res['message']}")
+        sys.exit(0 if res["valid"] else 1)
+    elif args.wake_mac:
+        audit = AuditService()
+        wol = WolService(audit_service=audit, default_interface_ip=effective_iface)
+        ok, msg = wol.send_packet(
+            mac=args.wake_mac,
+            ip=args.ip,
+            host_name="CLI-Direct",
+            subnet_mask=args.subnet_mask,
+            interface_ip=args.interface,
+        )
+        print(f"[{'+' if ok else '!'}] {msg}")
+        sys.exit(0 if ok else 1)
+    elif args.install_service:
+        ok, msg = SystemService.install_background_service()
+        print(f"[{'+' if ok else '!'}] {msg}")
+        sys.exit(0 if ok else 1)
+    elif args.uninstall_service:
+        ok, msg = SystemService.uninstall_background_service()
+        print(f"[{'+' if ok else '!'}] {msg}")
+        sys.exit(0 if ok else 1)
+    elif args.service_status:
+        print(SystemService.get_background_service_status())
+    elif args.list:
         list_machines()
     elif args.import_csv:
         path = Path(args.import_csv)
@@ -148,25 +222,27 @@ def main():
         print(f"[*] Escaneando servicios estándar en {ip}...")
         res = SystemService.check_machine_services(ip)
         for srv, is_up in res.items():
-            icon = "🟢 ACTIVO " if is_up else "🔴 CERRADO"
-            print(f"  {icon} - {srv.upper()}")
+            state = "ACTIVO" if is_up else "CERRADO"
+            print(f"  [{state}] {srv.upper()}")
     elif args.shutdown:
         ip = args.shutdown
-        print(f"[*] Solicitando apagado remoto para {ip}...")
-        ok, msg = SystemService.remote_power_action(ip, action="shutdown")
+        print(f"[*] Solicitando apagado remoto ({args.method}) para {ip}...")
+        ok, msg = SystemService.remote_power_action(
+            ip, action="shutdown", method=args.method, ssh_user=args.ssh_user, ssh_key=args.ssh_key
+        )
         print(f"[{'+' if ok else '!'}] {msg}")
     elif args.reboot:
         ip = args.reboot
-        print(f"[*] Solicitando reinicio remoto para {ip}...")
-        ok, msg = SystemService.remote_power_action(ip, action="reboot")
+        print(f"[*] Solicitando reinicio remoto ({args.method}) para {ip}...")
+        ok, msg = SystemService.remote_power_action(
+            ip, action="reboot", method=args.method, ssh_user=args.ssh_user, ssh_key=args.ssh_key
+        )
         print(f"[{'+' if ok else '!'}] {msg}")
     elif args.zone:
-        wake_machines(target_zone=args.zone, staggered_delay=args.delay)
+        wake_machines(target_zone=args.zone, staggered_delay=args.delay, interface_ip=effective_iface)
     else:
-        # Modo por defecto (o con --all): encender todos los equipos
-        wake_machines(staggered_delay=args.delay)
+        wake_machines(staggered_delay=args.delay, interface_ip=effective_iface)
 
 
 if __name__ == "__main__":
     main()
-

@@ -4,9 +4,7 @@ KestrelWOL - Arquitectura Desacoplada Offline-First
 """
 
 import os
-import subprocess
 import sys
-from pathlib import Path
 from services.system_service import SystemService
 
 # Reconfigurar codificación de consola para compatibilidad con Windows cp1252 / UTF-8
@@ -32,27 +30,38 @@ def log(msg: str) -> None:
             pass
 
 
-def _ensure_dependencies_if_missing() -> None:
+def _fail_missing_dependency(err: ModuleNotFoundError) -> None:
     """
-    Si falta algún paquete de requirements.txt al importar la GUI,
-    los instala de forma silenciosa antes de reintentar el arranque.
+    Falla rápido y de forma explícita indicando el paquete faltante
+    sin ejecutar instalaciones automáticas de pip en segundo plano.
     """
-    if getattr(sys, "frozen", False):
-        return
-    req_file = Path(__file__).resolve().parent / "requirements.txt"
-    if not req_file.exists():
-        return
-    creation_flags = 0x08000000 if os.name == "nt" else 0
-    subprocess.run(
-        [sys.executable, "-m", "pip", "install", "-r", str(req_file), "--quiet"],
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-        creationflags=creation_flags,
-        check=False,
+    missing = getattr(err, "name", None) or str(err)
+    msg = (
+        f"No se pudo iniciar KestrelWOL porque falta el módulo requerido: '{missing}'.\n\n"
+        "Instala las dependencias declaradas en requirements.txt antes de ejecutar:\n"
+        "    pip install -r requirements.txt"
     )
+    if sys.stderr is not None:
+        try:
+            print(f"[!] {msg}", file=sys.stderr, flush=True)
+        except Exception:
+            pass
+
+    if os.name == "nt":
+        try:
+            import ctypes
+            ctypes.windll.user32.MessageBoxW(0, msg, "KestrelWOL - Dependencia faltante", 0x10)
+        except Exception:
+            pass
+    sys.exit(1)
 
 
 def main():
+    if "--daemon" in sys.argv[1:]:
+        from cli import run_daemon
+        run_daemon()
+        return
+
     app_instance = None
 
     def on_restore_signal():
@@ -71,9 +80,9 @@ def main():
     try:
         try:
             from ui.app import WakeOnLanApp
-        except ModuleNotFoundError:
-            _ensure_dependencies_if_missing()
-            from ui.app import WakeOnLanApp
+        except ModuleNotFoundError as dep_err:
+            _fail_missing_dependency(dep_err)
+            return
 
         app_instance = WakeOnLanApp()
         app_instance.deiconify()

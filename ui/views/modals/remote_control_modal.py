@@ -287,7 +287,11 @@ class RemoteControlModal(ctk.CTkToplevel):
 
     def _launch_ssh(self) -> None:
         ip = self.machine.get("ip")
-        ok, msg = SystemService.launch_ssh(ip)
+        ok, msg = SystemService.launch_ssh(
+            ip,
+            user=self.machine.get("ssh_user"),
+            ssh_key=self.machine.get("ssh_key"),
+        )
         self.audit.log("SSH_LAUNCH", host=self.machine.get("name"), ip=ip, mac=self.machine.get("mac"), status="SUCCESS" if ok else "ERROR", details=msg)
         if not ok:
             messagebox.showerror("Error SSH", msg)
@@ -296,25 +300,48 @@ class RemoteControlModal(ctk.CTkToplevel):
         name = self.machine.get("name", "el equipo")
         ip = self.machine.get("ip")
         act_title = "Reinicio" if action == "reboot" else "Apagado"
+        method = self.machine.get("shutdown_method", "rpc")
         confirm = messagebox.askyesno(
             f"Confirmar {act_title} Remoto",
-            f"¿Estás seguro de que deseas ordenar el {act_title.lower()} de '{name}' ({ip})?\n\n"
-            "El sistema operativo remoto iniciará una cuenta atrás de 30 segundos permitiendo cerrar tareas.",
+            f"¿Estás seguro de que deseas ordenar el {act_title.lower()} de '{name}' ({ip}) mediante '{method}'?",
             icon="warning"
         )
         if not confirm:
             return
 
-        ok, msg = SystemService.remote_power_action(ip, action=action, timeout_sec=30)
-        self.audit.log(
-            f"REMOTE_{action.upper()}",
-            host=name,
-            ip=ip,
-            mac=self.machine.get("mac"),
-            status="SUCCESS" if ok else "ERROR",
-            details=msg
-        )
-        if ok:
-            messagebox.showinfo(f"{act_title} Ordenado", msg)
-        else:
-            messagebox.showerror("Error de Comunicación", msg)
+        ssh_user = self.machine.get("ssh_user")
+        ssh_key = self.machine.get("ssh_key")
+
+        def _worker() -> None:
+            ok, msg = SystemService.remote_power_action(
+                ip,
+                action=action,
+                timeout_sec=30,
+                method=method,
+                ssh_user=ssh_user,
+                ssh_key=ssh_key,
+            )
+            self.audit.log(
+                f"REMOTE_{action.upper()}",
+                host=name,
+                ip=ip,
+                mac=self.machine.get("mac"),
+                status="SUCCESS" if ok else "ERROR",
+                details=msg
+            )
+
+            def _notify_ui() -> None:
+                if not self.winfo_exists():
+                    return
+                if ok:
+                    messagebox.showinfo(f"{act_title} Ordenado", msg)
+                else:
+                    messagebox.showerror("Error de Comunicación", msg)
+
+            try:
+                if self.winfo_exists():
+                    self.after(0, _notify_ui)
+            except (tk.TclError, RuntimeError):
+                pass
+
+        threading.Thread(target=_worker, daemon=True).start()

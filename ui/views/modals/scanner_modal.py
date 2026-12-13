@@ -80,9 +80,17 @@ class ScannerModal(ctk.CTkToplevel):
             compound="left",
             font=FONTS["title_section"],
             text_color=TEXT_PRIMARY
-        ).pack(side=tk.LEFT, padx=14, pady=10)
+        ).pack(side=tk.LEFT, padx=(14, 10), pady=10)
 
-        ctk.CTkButton(
+        self.lbl_scan_status = ctk.CTkLabel(
+            header,
+            text="",
+            font=FONTS["caption_normal"],
+            text_color=TEXT_MUTED
+        )
+        self.lbl_scan_status.pack(side=tk.LEFT, padx=(4, 0), pady=10)
+
+        self.btn_rescan = ctk.CTkButton(
             header,
             text="Re-escanear",
             image=get_icon("refresh", TEXT_SECONDARY, 14),
@@ -93,10 +101,12 @@ class ScannerModal(ctk.CTkToplevel):
             border_width=1,
             border_color=BG_BORDER_BUTTON,
             text_color=TEXT_SECONDARY,
+            width=0,
             height=28,
             corner_radius=UI_RADIUS,
             command=self.start_scan
-        ).pack(side=tk.RIGHT, padx=14, pady=10)
+        )
+        self.btn_rescan.pack(side=tk.RIGHT, padx=14, pady=10)
 
         footer = ctk.CTkFrame(self, fg_color="transparent")
         footer.pack(side=tk.BOTTOM, fill=tk.X, padx=16, pady=(0, 14))
@@ -192,15 +202,17 @@ class ScannerModal(ctk.CTkToplevel):
             font=FONTS["caption_bold"]
         )
 
-        cols = ("ip", "mac", "host")
+        cols = ("ip", "mac", "vendor", "host")
         self.tree = ttk.Treeview(tree_frame, columns=cols, show="headings", style="Scanner.Treeview")
         self.tree.heading("ip", text="DIRECCIÓN IP")
         self.tree.heading("mac", text="DIRECCIÓN MAC")
+        self.tree.heading("vendor", text="FABRICANTE (OUI)")
         self.tree.heading("host", text="NOMBRE / HOST")
 
-        self.tree.column("ip", width=150, anchor="center")
-        self.tree.column("mac", width=190, anchor="center")
-        self.tree.column("host", width=260, anchor="w")
+        self.tree.column("ip", width=135, anchor="center")
+        self.tree.column("mac", width=165, anchor="center")
+        self.tree.column("vendor", width=250, anchor="w")
+        self.tree.column("host", width=230, anchor="w")
 
         scrollbar = ttk.Scrollbar(tree_frame, orient="vertical", command=self.tree.yview)
         self.tree.configure(yscrollcommand=scrollbar.set)
@@ -211,18 +223,52 @@ class ScannerModal(ctk.CTkToplevel):
     def start_scan(self) -> None:
         for item in self.tree.get_children():
             self.tree.delete(item)
+        if hasattr(self, "lbl_scan_status"):
+            self.lbl_scan_status.configure(text="Escaneando subred (ARP activo + OUI)...")
+        if hasattr(self, "btn_rescan"):
+            self.btn_rescan.configure(state="disabled")
 
         def on_done(devices: List[Dict[str, str]]):
-            self.after(0, lambda: self._populate(devices))
+            try:
+                if self.winfo_exists():
+                    self.after(0, lambda: self._populate(devices))
+            except (tk.TclError, RuntimeError):
+                pass
 
         def on_err(msg: str):
-            self.after(0, lambda: messagebox.showerror("Error de Escáner", msg, parent=self))
+            try:
+                if self.winfo_exists():
+                    self.after(0, lambda: self._handle_scan_error(msg))
+            except (tk.TclError, RuntimeError):
+                pass
 
         self.scanner.scan_arp_async(on_complete=on_done, on_error=on_err)
 
+    def _handle_scan_error(self, msg: str) -> None:
+        if hasattr(self, "lbl_scan_status"):
+            self.lbl_scan_status.configure(text="Error al escanear")
+        if hasattr(self, "btn_rescan"):
+            self.btn_rescan.configure(state="normal")
+        messagebox.showerror("Error de Escáner", msg, parent=self)
+
     def _populate(self, devices: List[Dict[str, str]]) -> None:
+        if not self.winfo_exists():
+            return
         for dev in devices:
-            self.tree.insert("", tk.END, values=(dev.get("ip", ""), dev.get("mac", ""), dev.get("host", "")))
+            self.tree.insert(
+                "",
+                tk.END,
+                values=(
+                    dev.get("ip", ""),
+                    dev.get("mac", ""),
+                    dev.get("vendor", "Desconocido"),
+                    dev.get("host", "Dispositivo de red"),
+                ),
+            )
+        if hasattr(self, "lbl_scan_status"):
+            self.lbl_scan_status.configure(text=f"{len(devices)} equipo(s) detectados")
+        if hasattr(self, "btn_rescan"):
+            self.btn_rescan.configure(state="normal")
 
     def _use_selected(self) -> None:
         sel = self.tree.selection()
@@ -230,11 +276,14 @@ class ScannerModal(ctk.CTkToplevel):
             messagebox.showinfo("Selección", "Por favor selecciona un dispositivo de la lista.", parent=self)
             return
         vals = self.tree.item(sel[0])["values"]
-        if vals and len(vals) >= 3:
-            ip, mac, host = str(vals[0]), str(vals[1]), str(vals[2])
+        if vals and len(vals) >= 4:
+            ip, mac, vendor, host = str(vals[0]), str(vals[1]), str(vals[2]), str(vals[3])
+            suggested_host = host
+            if (not host or host in ("Unknown", "Dispositivo de red")) and vendor not in ("", "Desconocido", "MAC aleatoria (Local / LAA)"):
+                suggested_host = vendor
             self.destroy()
             if self.on_select_device:
-                self.on_select_device(ip, mac, host)
+                self.on_select_device(ip, mac, suggested_host)
 
     def _ignore_selected(self) -> None:
         sel = self.tree.selection()

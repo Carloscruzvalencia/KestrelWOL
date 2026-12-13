@@ -72,7 +72,11 @@ class WakeOnLanApp(ctk.CTk):
         # 1. Inyección de Servicios
         self.storage_service = StorageService()
         self.audit_service = AuditService()
-        self.wol_service = WolService(audit_service=self.audit_service)
+        self._preferred_interface_ip = self.storage_service.get_preferred_interface()
+        self.wol_service = WolService(
+            audit_service=self.audit_service,
+            default_interface_ip=self._preferred_interface_ip,
+        )
         self.scanner_service = ScannerService(storage_service=self.storage_service)
         self.tray_service = TrayService(
             on_restore=self.bring_to_front,
@@ -83,16 +87,24 @@ class WakeOnLanApp(ctk.CTk):
         # 2. Estado Operativo
         self.machines: List[Dict[str, Any]] = []
         self.selected_zone: str = "Todos"
+        self._search_query: str = ""
+        self._status_filter: str = "Todos"
+        self._sort_mode: str = "Manual"
+        self._machine_statuses: Dict[str, str] = {}
         self._is_closing: bool = False
 
         # 3. Construcción del Layout y Vistas
         self._build_layout()
 
+        # Atajo Ctrl+F para enfocar búsqueda rápida
+        self.bind("<Control-f>", lambda _e: self.zone_toolbar_view.focus_search())
+        self.bind("<Control-F>", lambda _e: self.zone_toolbar_view.focus_search())
+
         # 4. Inicialización de Workers en Segundo Plano
         self._init_services()
 
-        # 5. Protocolo de cierre total al pulsar 'X' (detiene todos los servicios y procesos)
-        self.protocol("WM_DELETE_WINDOW", self.on_close)
+        # 5. Protocolo al pulsar 'X' (minimiza a bandeja si está activado, o cierra todo)
+        self.protocol("WM_DELETE_WINDOW", self._handle_window_close)
 
     def _build_layout(self) -> None:
         # A. Cabecera Superior
@@ -115,12 +127,20 @@ class WakeOnLanApp(ctk.CTk):
         )
         self.device_add_view.pack(fill=tk.X, padx=16, pady=(0, 6))
 
-        # C. Barra de Presets de Zonas
+        # C. Barra de Presets de Zonas, Búsqueda y Ordenación
         self.zone_toolbar_view = ZoneToolbarView(
             self,
             on_zone_selected=self.handle_zone_selected,
             on_wake_zone=self.handle_wake_zone,
-            on_toggle_network=self.handle_toggle_network
+            on_toggle_network=self.handle_toggle_network,
+            on_toggle_tray=self.handle_toggle_tray,
+            on_search_changed=self.handle_search_changed,
+            on_status_filter_changed=self.handle_status_filter_changed,
+            on_sort_changed=self.handle_sort_changed,
+            on_interface_changed=self.handle_interface_changed,
+            minimize_to_tray_enabled=self.storage_service.is_minimize_to_tray_on_close(),
+            network_interfaces=SystemService.get_network_interfaces(),
+            selected_interface_ip=self._preferred_interface_ip,
         )
         self.zone_toolbar_view.pack(fill=tk.X, padx=16, pady=(0, 8))
 
@@ -133,7 +153,10 @@ class WakeOnLanApp(ctk.CTk):
             on_schedule_device=self.handle_schedule_device,
             on_remote_control_device=self.handle_remote_control_device,
             on_launch_rdp=self.handle_launch_rdp,
-            on_launch_ssh=self.handle_launch_ssh
+            on_launch_ssh=self.handle_launch_ssh,
+            on_power_action=self.handle_power_action_sent,
+            on_move_card=self.handle_move_card,
+            on_reorder_drop=self.handle_reorder_drop,
         )
         self.device_grid_view.pack(side=tk.TOP, fill=tk.BOTH, expand=True, padx=16, pady=(0, 14))
 
@@ -147,7 +170,10 @@ class WakeOnLanApp(ctk.CTk):
             self.after(150, lambda: LegalTermsModal(self, is_first_run=True, on_accept=self._on_terms_accepted))
 
         # Configurar y arrancar Monitor Worker
-        self.monitor_service = MonitorService(on_status_change=self._on_monitor_status_change)
+        self.monitor_service = MonitorService(
+            on_status_change=self._on_monitor_status_change,
+            audit_service=self.audit_service,
+        )
         self.monitor_service.set_machines(self.machines)
         self.monitor_service.start()
 
@@ -198,6 +224,72 @@ class WakeOnLanApp(ctk.CTk):
     # --------------------------------------------------------------------------
     # GESTIÓN Y REFRESCADO DE LA INTERFAZ
     # --------------------------------------------------------------------------
+    @staticmethod
+    def _status_cache_key(machine: Dict[str, Any]) -> str:
+        mac = (machine.get("mac") or "").replace("-", ":").lower()
+        return mac or machine.get("ip", "")
+
+    @staticmethod
+    def _ip_sort_key(ip_str: str) -> tuple:
+        try:
+            return tuple(int(p) for p in ip_str.strip().split("."))
+        except Exception:
+            return (999, 999, 999, 999)
+
+    def _render_filtered_grid(self) -> None:
+        """Aplica zona, búsqueda instantánea, filtro de estado y ordenación a la cuadrícula."""
+        query = self._search_query.strip().lower()
+        status_filter = self._status_filter
+
+        displayed: List[Dict[str, Any]] = []
+        for m in self.machines:
+            if self.selected_zone != "Todos" and m.get("zone", "").lower() != self.selected_zone.lower():
+                continue
+
+            if query:
+                haystack = " ".join([
+                    str(m.get("name", "")),
+                    str(m.get("ip", "")),
+                    str(m.get("mac", "")),
+                    str(m.get("zone", "")),
+                ]).lower()
+                if query not in haystack:
+                    continue
+
+            st = self._machine_statuses.get(self._status_cache_key(m), "pending")
+            if status_filter == "Online" and st != "online":
+                continue
+            if status_filter == "Offline" and st != "offline":
+                continue
+            if status_filter == "Alerta" and st not in ("error", "boot_failed", "shutdown_failed", "shutting_down"):
+                continue
+
+            displayed.append(m)
+
+        if self._sort_mode == "Nombre":
+            displayed.sort(key=lambda m: str(m.get("name", "")).lower())
+        elif self._sort_mode == "IP":
+            displayed.sort(key=lambda m: self._ip_sort_key(str(m.get("ip", ""))))
+        elif self._sort_mode == "Estado":
+            order_rank = {
+                "online": 0,
+                "booting": 1,
+                "shutting_down": 2,
+                "boot_failed": 3,
+                "shutdown_failed": 3,
+                "error": 3,
+                "pending": 4,
+                "offline": 5,
+            }
+            displayed.sort(
+                key=lambda m: (
+                    order_rank.get(self._machine_statuses.get(self._status_cache_key(m), "pending"), 4),
+                    str(m.get("name", "")).lower(),
+                )
+            )
+
+        self.device_grid_view.render_devices(displayed, status_map=self._machine_statuses)
+
     def refresh_ui(self) -> None:
         """Sincroniza todas las vistas con los datos actuales."""
         # 1. Contabilizar zonas con normalización canónica
@@ -216,12 +308,8 @@ class WakeOnLanApp(ctk.CTk):
         # 2. Actualizar Barra de Presets
         self.zone_toolbar_view.render_zones(all_zones, zone_counts, self.selected_zone)
 
-        # 3. Filtrar y Renderizar Tarjetas
-        displayed = [
-            m for m in self.machines
-            if self.selected_zone == "Todos" or m.get("zone", "").lower() == self.selected_zone.lower()
-        ]
-        self.device_grid_view.render_devices(displayed)
+        # 3. Filtrar, ordenar y renderizar tarjetas
+        self._render_filtered_grid()
 
         # 4. Sincronizar listas en los workers
         if hasattr(self, "monitor_service"):
@@ -234,6 +322,58 @@ class WakeOnLanApp(ctk.CTk):
     # --------------------------------------------------------------------------
     def handle_zone_selected(self, zone_name: str) -> None:
         self.selected_zone = zone_name
+        self.refresh_ui()
+
+    def handle_search_changed(self, query: str) -> None:
+        self._search_query = query
+        self._render_filtered_grid()
+
+    def handle_status_filter_changed(self, status_name: str) -> None:
+        self._status_filter = status_name
+        self._render_filtered_grid()
+
+    def handle_sort_changed(self, sort_mode: str) -> None:
+        self._sort_mode = sort_mode
+        self._render_filtered_grid()
+
+    def handle_interface_changed(self, interface_ip: Optional[str]) -> None:
+        """Actualiza y persiste la interfaz local (NIC) de salida para paquetes WoL."""
+        self._preferred_interface_ip = interface_ip
+        self.wol_service.set_default_interface(interface_ip)
+        user = "admin" if SystemService.is_admin() else "operator"
+        self.storage_service.set_preferred_interface(interface_ip, operator_user=user)
+        self.audit_service.log(
+            "NETWORK_INTERFACE_CHANGED",
+            status="SUCCESS",
+            details=f"Interfaz WoL configurada: {interface_ip or 'Auto (Física preferida)'}",
+        )
+
+    def handle_move_card(self, machine: Dict[str, Any], delta: int) -> None:
+        """Mueve manualmente una tarjeta hacia adelante (-1) o atrás (+1) en machines.json."""
+        idx = next((i for i, m in enumerate(self.machines) if m is machine), -1)
+        if idx == -1:
+            return
+        new_idx = max(0, min(len(self.machines) - 1, idx + delta))
+        if new_idx == idx:
+            return
+        item = self.machines.pop(idx)
+        self.machines.insert(new_idx, item)
+        self._sort_mode = "Manual"
+        self.zone_toolbar_view.set_sort_mode("Manual")
+        self.storage_service.save_machines(self.machines)
+        self.refresh_ui()
+
+    def handle_reorder_drop(self, source_machine: Dict[str, Any], target_machine: Dict[str, Any]) -> None:
+        """Reordena tarjetas al soltar una cabecera arrastrada sobre otra tarjeta."""
+        src_idx = next((i for i, m in enumerate(self.machines) if m is source_machine), -1)
+        dst_idx = next((i for i, m in enumerate(self.machines) if m is target_machine), -1)
+        if src_idx == -1 or dst_idx == -1 or src_idx == dst_idx:
+            return
+        item = self.machines.pop(src_idx)
+        self.machines.insert(dst_idx, item)
+        self._sort_mode = "Manual"
+        self.zone_toolbar_view.set_sort_mode("Manual")
+        self.storage_service.save_machines(self.machines)
         self.refresh_ui()
 
     def handle_add_device(self, device_data: Dict[str, str]) -> None:
@@ -277,7 +417,9 @@ class WakeOnLanApp(ctk.CTk):
         self.refresh_ui()
 
     def handle_wake_device(self, machine: Dict[str, Any]) -> None:
-        self.wol_service.wake_single(machine)
+        ok, _ = self.wol_service.wake_single(machine)
+        if ok and hasattr(self, "monitor_service"):
+            self.monitor_service.track_power_transition(machine, expected_status="online")
 
     def handle_wake_all(self) -> None:
         if not self.machines:
@@ -338,7 +480,24 @@ class WakeOnLanApp(ctk.CTk):
         )
 
     def _execute_staggered_wake(self, targets: List[Dict[str, Any]]) -> None:
-        self.wol_service.wake_staggered_async(targets=targets)
+        def _on_each_wake(_sent: int, _total: int, machine: Dict[str, Any]) -> None:
+            if hasattr(self, "monitor_service"):
+                self.monitor_service.track_power_transition(machine, expected_status="online")
+
+        self.wol_service.wake_staggered_async(targets=targets, on_progress=_on_each_wake)
+
+    def handle_power_action_sent(self, machine: Dict[str, Any], action_type: str) -> None:
+        """Inicia la verificación post-acción tras ordenar apagado o reinicio."""
+        if not hasattr(self, "monitor_service"):
+            return
+        if action_type == "shutdown":
+            self.monitor_service.track_power_transition(machine, expected_status="offline")
+        elif action_type == "reboot":
+            self.monitor_service.track_power_transition(
+                machine,
+                expected_status="online",
+                initial_delay_seconds=10.0,
+            )
 
     def handle_edit_device(self, machine: Dict[str, Any]) -> None:
         idx = next((i for i, m in enumerate(self.machines) if m is machine), -1)
@@ -439,7 +598,11 @@ class WakeOnLanApp(ctk.CTk):
         if not ip:
             messagebox.showwarning("Aviso SSH", "El equipo no tiene una dirección IP asignada.")
             return
-        ok, msg = SystemService.launch_ssh(ip)
+        ok, msg = SystemService.launch_ssh(
+            ip,
+            user=machine.get("ssh_user"),
+            ssh_key=machine.get("ssh_key"),
+        )
         self.audit_service.log(
             "SSH_LAUNCH",
             host=machine.get("name"),
@@ -499,6 +662,25 @@ class WakeOnLanApp(ctk.CTk):
         """Alterna la visualización de IPs y MACs en toda la cuadrícula de dispositivos."""
         return self.device_grid_view.toggle_all_network_visibility()
 
+    def handle_toggle_tray(self) -> bool:
+        """Activa o desactiva la minimización a la bandeja al pulsar 'X'."""
+        new_state = not self.storage_service.is_minimize_to_tray_on_close()
+        user = "admin" if SystemService.is_admin() else "operator"
+        self.storage_service.set_minimize_to_tray_on_close(new_state, operator_user=user)
+        self.audit_service.log(
+            "TRAY_CLOSE_POLICY",
+            status="SUCCESS",
+            details=f"Minimizar a bandeja al cerrar: {'ON' if new_state else 'OFF'}",
+        )
+        return new_state
+
+    def _handle_window_close(self) -> None:
+        """Distingue cerrar ventana hacia la bandeja vs. cierre completo de servicios."""
+        if self.storage_service.is_minimize_to_tray_on_close():
+            self.minimize_to_tray()
+        else:
+            self.on_close()
+
     def _on_terms_accepted(self) -> None:
         user = SystemService.is_admin() and "admin" or "operator"
         self.storage_service.save_terms_accepted(operator_user=user)
@@ -508,13 +690,19 @@ class WakeOnLanApp(ctk.CTk):
     # DESPACHO DE WORKERS (THREAD-SAFE)
     # --------------------------------------------------------------------------
     def _on_monitor_status_change(self, machine: Dict[str, Any], status: str) -> None:
+        self._machine_statuses[self._status_cache_key(machine)] = status
         safe_gui_dispatch(
             self,
-            self.device_grid_view.update_device_status,
+            self._apply_monitor_status_ui,
             machine.get("ip"),
             machine.get("mac"),
             status
         )
+
+    def _apply_monitor_status_ui(self, ip: Optional[str], mac: Optional[str], status: str) -> None:
+        self.device_grid_view.update_device_status(ip, mac, status)
+        if self._status_filter != "Todos" or self._sort_mode == "Estado":
+            self._render_filtered_grid()
 
     def bring_to_front(self) -> None:
         """Trae la ventana al frente y retira el icono de la bandeja si estaba minimizado."""

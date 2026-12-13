@@ -3,20 +3,25 @@ Servicio de Escaneo y Descubrimiento de Red Local (services/scanner_service.py)
 KestrelWOL - Arquitectura Offline-First
 
 Gestiona:
-- Detección pasiva de puestos en la red LAN mediante la tabla ARP del kernel.
+- Barrido ARP activo en subredes locales (SendARP + tabla ARP del kernel) para
+  descubrir equipos aunque no haya habido comunicación reciente o la caché ARP haya expirado.
+- Identificación instantánea y 100% offline del fabricante mediante prefijos MAC (IEEE OUI).
 - Resolución paralela y no bloqueante de nombres de host locales.
 """
 
-from concurrent.futures import ThreadPoolExecutor, as_completed
+from concurrent.futures import ThreadPoolExecutor, wait as wait_futures
 import socket
 import threading
 from typing import Callable, Dict, List, Optional
 
+from services.oui_service import OuiService
 from services.storage_service import StorageService
 from services.system_service import SystemService
 
 
 class ScannerService:
+    DNS_RESOLVE_TIMEOUT_SECONDS = 3.0
+
     def __init__(self, storage_service: Optional[StorageService] = None):
         self.storage = storage_service or StorageService()
 
@@ -26,30 +31,36 @@ class ScannerService:
         on_error: Optional[Callable[[str], None]] = None
     ) -> None:
         """
-        Escanea la red local en segundo plano sin congelar la ventana.
-        Devuelve la lista de equipos encontrados con su IP, MAC y nombre de host.
+        Escanea activamente la subred local en segundo plano sin congelar la ventana.
+        Devuelve la lista de equipos con su IP, MAC, fabricante (OUI) y nombre de host.
         """
         def worker():
             try:
                 ignored_ips = self.storage.load_ignored_ips()
-                devices = SystemService.get_arp_devices(ignored_ips=ignored_ips)
+                devices = SystemService.active_arp_scan(ignored_ips=ignored_ips)
+
+                # Enriquecimiento instantáneo 100% offline con diccionario IEEE OUI
+                for dev in devices:
+                    dev["vendor"] = OuiService.lookup(dev.get("mac"))
 
                 def resolve_name(dev: Dict[str, str]):
                     ip = dev.get("ip")
                     if ip:
                         try:
-                            # Intenta resolver el nombre local en menos de 0.5 s
                             host_name = socket.gethostbyaddr(ip)[0]
                             if host_name:
                                 dev["host"] = host_name
                         except Exception:
                             dev["host"] = "Dispositivo de red"
 
-                # Resolver nombres en paralelo con hasta 8 hilos rápidos
-                with ThreadPoolExecutor(max_workers=8) as executor:
-                    futures = [executor.submit(resolve_name, d) for d in devices]
-                    for f in as_completed(futures):
-                        pass
+                # Resolver nombres en paralelo con límite estricto (evita bloqueos NetBIOS/DNS)
+                if devices:
+                    executor = ThreadPoolExecutor(max_workers=16)
+                    try:
+                        futures = [executor.submit(resolve_name, d) for d in devices]
+                        wait_futures(futures, timeout=self.DNS_RESOLVE_TIMEOUT_SECONDS)
+                    finally:
+                        executor.shutdown(wait=False, cancel_futures=True)
 
                 on_complete(devices)
             except Exception as e:

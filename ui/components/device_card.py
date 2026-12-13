@@ -56,6 +56,9 @@ class DeviceCardComponent(ctk.CTkFrame):
         on_remote_control: Optional[Callable[[Dict[str, Any]], None]] = None,
         on_launch_rdp: Optional[Callable[[Dict[str, Any]], None]] = None,
         on_launch_ssh: Optional[Callable[[Dict[str, Any]], None]] = None,
+        on_power_action: Optional[Callable[[Dict[str, Any], str], None]] = None,
+        on_move_card: Optional[Callable[[Dict[str, Any], int], None]] = None,
+        on_reorder_drop: Optional[Callable[[Dict[str, Any], Dict[str, Any]], None]] = None,
         show_network_info: bool = False,
         **kwargs
     ):
@@ -76,7 +79,11 @@ class DeviceCardComponent(ctk.CTkFrame):
         self.on_remote_control = on_remote_control
         self.on_launch_rdp = on_launch_rdp
         self.on_launch_ssh = on_launch_ssh
+        self.on_power_action = on_power_action
+        self.on_move_card = on_move_card
+        self.on_reorder_drop = on_reorder_drop
         self._show_network_info = show_network_info
+        self._drag_active = False
 
         self.audit = AuditService()
         self._build_ui()
@@ -101,9 +108,12 @@ class DeviceCardComponent(ctk.CTkFrame):
             left_header,
             text=self.machine.get("name", "Unknown"),
             font=FONTS["title_card"],
-            text_color=TEXT_PRIMARY
+            text_color=TEXT_PRIMARY,
+            cursor="hand2"
         )
         lbl_name.pack(side=tk.LEFT)
+        self._bind_drag_handle(lbl_name)
+        self._bind_drag_handle(header_frame)
 
         zone_name = self.machine.get("zone", "General")
         btn_zone = ctk.CTkButton(
@@ -412,6 +422,16 @@ class DeviceCardComponent(ctk.CTkFrame):
             label="  Programar horario",
             command=lambda: self.on_schedule(self.machine) if self.on_schedule else None
         )
+        if self.on_move_card:
+            menu.add_separator()
+            menu.add_command(
+                label="  Mover antes",
+                command=lambda: self.on_move_card(self.machine, -1)
+            )
+            menu.add_command(
+                label="  Mover atrás",
+                command=lambda: self.on_move_card(self.machine, 1)
+            )
         menu.add_separator()
         menu.add_command(
             label="  Eliminar dispositivo",
@@ -423,6 +443,42 @@ class DeviceCardComponent(ctk.CTkFrame):
             x = self.btn_more.winfo_rootx()
             y = self.btn_more.winfo_rooty() + self.btn_more.winfo_height()
             menu.tk_popup(x, y)
+        except Exception:
+            pass
+
+    def _bind_drag_handle(self, widget) -> None:
+        """Permite arrastrar la cabecera de una tarjeta sobre otra para reordenar."""
+        widget.bind("<ButtonPress-1>", self._on_drag_start, add="+")
+        widget.bind("<B1-Motion>", self._on_drag_motion, add="+")
+        widget.bind("<ButtonRelease-1>", self._on_drag_release, add="+")
+
+    def _on_drag_start(self, _event) -> None:
+        self._drag_active = True
+
+    def _on_drag_motion(self, _event) -> None:
+        if self._drag_active:
+            try:
+                self.configure(border_color=ACCENT_EMERALD)
+            except Exception:
+                pass
+
+    def _on_drag_release(self, event) -> None:
+        if not self._drag_active:
+            return
+        self._drag_active = False
+        try:
+            self.configure(border_color=BG_BORDER)
+        except Exception:
+            pass
+
+        if not self.on_reorder_drop:
+            return
+        try:
+            target = self.winfo_containing(event.x_root, event.y_root)
+            while target is not None and not isinstance(target, DeviceCardComponent):
+                target = getattr(target, "master", None)
+            if target is not None and target is not self and target.machine is not self.machine:
+                self.on_reorder_drop(self.machine, target.machine)
         except Exception:
             pass
 
@@ -510,7 +566,7 @@ class DeviceCardComponent(ctk.CTkFrame):
         )
         if status == "online":
             self._start_diag_check()
-        elif status == "offline":
+        elif status in ("offline", "boot_failed", "shutting_down"):
             self.lbl_rdp_diag.configure(
                 text="  RDP",
                 image=get_status_dot(TEXT_DISABLED, 6),
@@ -536,65 +592,78 @@ class DeviceCardComponent(ctk.CTkFrame):
             self.on_launch_ssh(self.machine)
         else:
             ip = self.machine.get("ip")
-            SystemService.launch_ssh(ip)
+            SystemService.launch_ssh(
+                ip,
+                user=self.machine.get("ssh_user"),
+                ssh_key=self.machine.get("ssh_key"),
+            )
+
+    def _execute_power_action_async(self, action: str) -> None:
+        """Ejecuta apagado o reinicio remoto en hilo secundario para no bloquear la GUI."""
+        name = self.machine.get("name", "el equipo")
+        ip = self.machine.get("ip")
+        if not ip:
+            messagebox.showwarning("Aviso", "El equipo no tiene una IP configurada.")
+            return
+
+        is_reboot = (action == "reboot")
+        act_upper = "REINICIO" if is_reboot else "APAGADO"
+        act_title = "Reinicio" if is_reboot else "Apagado"
+        audit_event = "REMOTE_REBOOT" if is_reboot else "REMOTE_SHUTDOWN"
+
+        method = self.machine.get("shutdown_method", "rpc")
+        ssh_user = self.machine.get("ssh_user")
+        ssh_key = self.machine.get("ssh_key")
+        method_label = {"ssh_linux": "SSH Linux/SteamOS", "ssh_windows": "SSH Windows"}.get(method, "Windows RPC")
+
+        if not messagebox.askyesno(
+            f"Confirmar {act_title} Remoto",
+            f"¿Deseas ordenar el {act_upper} remoto de '{name}' ({ip}) mediante {method_label}?",
+            icon="warning"
+        ):
+            return
+
+        def _worker() -> None:
+            ok, msg = SystemService.remote_power_action(
+                ip,
+                action=action,
+                timeout_sec=30,
+                method=method,
+                ssh_user=ssh_user,
+                ssh_key=ssh_key,
+            )
+            self.audit.log(
+                audit_event,
+                host=name,
+                ip=ip,
+                mac=self.machine.get("mac"),
+                status="SUCCESS" if ok else "ERROR",
+                details=msg
+            )
+
+            def _notify_ui() -> None:
+                if not self.winfo_exists():
+                    return
+                if ok:
+                    if self.on_power_action:
+                        self.on_power_action(self.machine, action)
+                    messagebox.showinfo(f"{act_title} Ordenado", msg)
+                else:
+                    messagebox.showerror("Error de Comunicación", msg)
+
+            try:
+                if self.winfo_exists():
+                    self.after(0, _notify_ui)
+            except (tk.TclError, RuntimeError):
+                pass
+
+        threading.Thread(target=_worker, daemon=True).start()
 
     def _handle_shutdown(self) -> None:
-        name = self.machine.get("name", "el equipo")
-        ip = self.machine.get("ip")
-        if not ip:
-            messagebox.showwarning("Aviso", "El equipo no tiene una IP configurada.")
-            return
-
-        if not messagebox.askyesno(
-            "Confirmar Apagado Remoto",
-            f"¿Deseas ordenar el APAGADO remoto de '{name}' ({ip})?\n\n"
-            "El sistema remoto iniciará una cuenta atrás de 30 segundos permitiendo cerrar tareas.",
-            icon="warning"
-        ):
-            return
-
-        ok, msg = SystemService.remote_power_action(ip, action="shutdown", timeout_sec=30)
-        self.audit.log(
-            "REMOTE_SHUTDOWN",
-            host=name,
-            ip=ip,
-            mac=self.machine.get("mac"),
-            status="SUCCESS" if ok else "ERROR",
-            details=msg
-        )
-        if ok:
-            messagebox.showinfo("Apagado Ordenado", msg)
-        else:
-            messagebox.showerror("Error de Comunicación", msg)
+        self._execute_power_action_async("shutdown")
 
     def _handle_reboot(self) -> None:
-        name = self.machine.get("name", "el equipo")
-        ip = self.machine.get("ip")
-        if not ip:
-            messagebox.showwarning("Aviso", "El equipo no tiene una IP configurada.")
-            return
-
-        if not messagebox.askyesno(
-            "Confirmar Reinicio Remoto",
-            f"¿Deseas ordenar el REINICIO remoto de '{name}' ({ip})?\n\n"
-            "El sistema remoto reiniciará en 30 segundos tras avisar a los usuarios.",
-            icon="warning"
-        ):
-            return
-
-        ok, msg = SystemService.remote_power_action(ip, action="reboot", timeout_sec=30)
-        self.audit.log(
-            "REMOTE_REBOOT",
-            host=name,
-            ip=ip,
-            mac=self.machine.get("mac"),
-            status="SUCCESS" if ok else "ERROR",
-            details=msg
-        )
-        if ok:
-            messagebox.showinfo("Reinicio Ordenado", msg)
-        else:
-            messagebox.showerror("Error de Comunicación", msg)
+        self._execute_power_action_async("reboot")
 
     # --------------------------------------------------------------------------
     # PRIVACIDAD Y VISIBILIDAD DE RED (IP / MAC)

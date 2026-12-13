@@ -4,29 +4,46 @@ KestrelWOL - Arquitectura Offline-First
 """
 
 import threading
-import time
 from typing import Any, Callable, Dict, List, Optional
 
-from core.config import MONITOR_INTERVAL_SECONDS, MONITOR_ITEM_SLEEP_SECONDS
+from core.config import (
+    ACTION_VERIFY_POLL_SECONDS,
+    ACTION_VERIFY_TIMEOUT_SECONDS,
+    MONITOR_INTERVAL_SECONDS,
+    MONITOR_ITEM_SLEEP_SECONDS,
+)
+from services.audit_service import AuditService
 from services.system_service import SystemService
 
 
 class MonitorService:
     """
-    Worker en segundo plano para monitorización no invasiva de conectividad de equipos.
-    Aplica pausas progresivas para mantener un consumo de CPU del 0% sin activar ventiladores.
+    Worker en segundo plano para monitorización no invasiva de conectividad de equipos
+    y verificación post-acción (ARRANCANDO... / APAGANDO... / FALLO ARRANQUE / FALLO APAGADO).
     Totalmente desacoplado de la interfaz gráfica.
     """
 
     def __init__(
         self,
-        on_status_change: Optional[Callable[[Dict[str, Any], str], None]] = None
+        on_status_change: Optional[Callable[[Dict[str, Any], str], None]] = None,
+        audit_service: Optional[AuditService] = None,
     ):
         self._on_status_change = on_status_change
+        self._audit = audit_service or AuditService()
         self._machines: List[Dict[str, Any]] = []
         self._lock = threading.Lock()
         self._stop_event = threading.Event()
         self._worker_thread: Optional[threading.Thread] = None
+        # Seguimiento de transiciones activas y fallos persistentes por key de máquina
+        self._active_transitions: Dict[str, int] = {}
+        self._sticky_failures: Dict[str, str] = {}
+        self._transition_seq: int = 0
+
+    @staticmethod
+    def _machine_key(machine: Dict[str, Any]) -> str:
+        mac = (machine.get("mac") or "").replace("-", ":").strip().lower()
+        ip = (machine.get("ip") or "").strip()
+        return mac or ip or machine.get("name", "unknown")
 
     def set_machines(self, machines: List[Dict[str, Any]]) -> None:
         """Actualiza la lista de máquinas a monitorizar de forma thread-safe."""
@@ -53,6 +70,103 @@ class MonitorService:
             self._worker_thread.join(timeout=1.0)
             self._worker_thread = None
 
+    def track_power_transition(
+        self,
+        machine: Dict[str, Any],
+        expected_status: str = "online",
+        timeout_seconds: float = ACTION_VERIFY_TIMEOUT_SECONDS,
+        poll_seconds: float = ACTION_VERIFY_POLL_SECONDS,
+        initial_delay_seconds: float = 0.0,
+    ) -> None:
+        """
+        Inicia un seguimiento rápido post-acción tras pulsar Encender/Apagar/Reiniciar:
+        - Muestra estado transitorio (`booting` -> ARRANCANDO... / `shutting_down` -> APAGANDO...).
+        - Sondea cada `poll_seconds` hasta `timeout_seconds`.
+        - Si no alcanza `expected_status` a tiempo, marca `boot_failed` (`FALLO ARRANQUE`) o
+          `shutdown_failed` (`FALLO APAGADO`) en la tarjeta y en `audit.log`.
+        """
+        key = self._machine_key(machine)
+        is_wake = (expected_status == "online")
+        transient_status = "booting" if is_wake else "shutting_down"
+        failure_status = "boot_failed" if is_wake else "shutdown_failed"
+
+        with self._lock:
+            self._transition_seq += 1
+            token = self._transition_seq
+            self._active_transitions[key] = token
+            self._sticky_failures.pop(key, None)
+
+        if self._on_status_change and not self._stop_event.is_set():
+            self._on_status_change(machine, transient_status)
+
+        def _verify_worker() -> None:
+            ip = machine.get("ip")
+            mac = machine.get("mac")
+            name = machine.get("name", "N/A")
+
+            if initial_delay_seconds > 0:
+                if self._stop_event.wait(timeout=initial_delay_seconds):
+                    return
+
+            elapsed = 0.0
+            confirmed = False
+
+            while not self._stop_event.is_set():
+                with self._lock:
+                    if self._active_transitions.get(key) != token:
+                        return  # Reemplazada por una acción más reciente
+
+                current = SystemService.check_machine_status(ip, mac)
+                if current == expected_status:
+                    confirmed = True
+                    break
+
+                if elapsed >= timeout_seconds:
+                    break
+
+                step = min(poll_seconds, max(0.2, timeout_seconds - elapsed))
+                if self._stop_event.wait(timeout=step):
+                    return
+                elapsed += step
+
+            with self._lock:
+                if self._active_transitions.get(key) != token:
+                    return
+                self._active_transitions.pop(key, None)
+                if not confirmed:
+                    self._sticky_failures[key] = failure_status
+
+            if self._stop_event.is_set():
+                return
+
+            if confirmed:
+                event_name = "WAKE_CONFIRMED" if is_wake else "SHUTDOWN_CONFIRMED"
+                self._audit.log(
+                    event_name,
+                    target_name=name,
+                    ip=ip or "N/A",
+                    mac=mac or "N/A",
+                    status="SUCCESS",
+                    details=f"Confirmado estado '{expected_status}' en {elapsed:.1f}s",
+                )
+                if self._on_status_change:
+                    self._on_status_change(machine, expected_status)
+            else:
+                event_name = "WAKE_TIMEOUT" if is_wake else "SHUTDOWN_TIMEOUT"
+                label = "FALLO ARRANQUE" if is_wake else "FALLO APAGADO"
+                self._audit.log(
+                    event_name,
+                    target_name=name,
+                    ip=ip or "N/A",
+                    mac=mac or "N/A",
+                    status="FAILURE",
+                    details=f"{label}: no alcanzó estado '{expected_status}' tras {int(timeout_seconds)}s",
+                )
+                if self._on_status_change:
+                    self._on_status_change(machine, failure_status)
+
+        threading.Thread(target=_verify_worker, daemon=True).start()
+
     def _loop(self) -> None:
         while not self._stop_event.is_set():
             with self._lock:
@@ -62,12 +176,32 @@ class MonitorService:
                 if self._stop_event.is_set():
                     break
 
+                key = self._machine_key(machine)
+                with self._lock:
+                    if key in self._active_transitions:
+                        continue  # Transición post-acción en curso
+
                 ip = machine.get("ip")
                 mac = machine.get("mac")
                 status = SystemService.check_machine_status(ip, mac)
 
                 if self._stop_event.is_set():
                     break
+
+                with self._lock:
+                    if key in self._active_transitions:
+                        continue
+                    sticky = self._sticky_failures.get(key)
+                    if sticky == "boot_failed":
+                        if status == "online":
+                            self._sticky_failures.pop(key, None)
+                        else:
+                            status = "boot_failed"
+                    elif sticky == "shutdown_failed":
+                        if status == "offline":
+                            self._sticky_failures.pop(key, None)
+                        else:
+                            status = "shutdown_failed"
 
                 if self._on_status_change:
                     self._on_status_change(machine, status)

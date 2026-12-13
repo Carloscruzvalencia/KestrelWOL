@@ -72,6 +72,9 @@ terms_accepted.json
 
 # Data runtime directory
 data/*.json
+data/*.bak*
 data/*.log
 data/*.tmp
+data/*.port
+data/*.lock
 !data/.gitkeep

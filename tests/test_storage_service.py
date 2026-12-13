@@ -140,6 +140,45 @@ class TestStorageService(unittest.TestCase):
                 self.assertTrue(self.storage.set_safety_confirm_skipped(False, operator_user="operator"))
                 self.assertFalse(self.storage.is_safety_confirm_skipped())
 
+    def test_minimize_to_tray_preference_persistence(self):
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            prefs_path = Path(tmp_dir) / "safety_prefs.json"
+            with patch("services.storage_service.SAFETY_PREFS_FILE", prefs_path):
+                self.assertFalse(self.storage.is_minimize_to_tray_on_close())
+                self.assertTrue(self.storage.set_minimize_to_tray_on_close(True, operator_user="operator"))
+                self.assertTrue(self.storage.is_minimize_to_tray_on_close())
+                self.assertTrue(self.storage.set_minimize_to_tray_on_close(False, operator_user="operator"))
+                self.assertFalse(self.storage.is_minimize_to_tray_on_close())
+
+    def test_rotating_backups_and_corruption_recovery(self):
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            machines_path = Path(tmp_dir) / "machines.json"
+            with patch("services.storage_service.MACHINES_FILE", machines_path):
+                first = [{"name": "PC-1", "ip": "10.0.0.10", "mac": "00:11:22:33:44:55", "zone": "Sala 1"}]
+                second = [{"name": "PC-2", "ip": "10.0.0.11", "mac": "00:11:22:33:44:66", "zone": "Sala 1"}]
+
+                self.assertTrue(self.storage.save_machines(first))
+                self.assertTrue(self.storage.save_machines(second))
+
+                bak1 = Path(tmp_dir) / "machines.json.bak1"
+                self.assertTrue(bak1.exists())
+
+                # Simular corrupción de machines.json -> debe recuperar automáticamente desde .bak1
+                machines_path.write_text("{corrupt json", encoding="utf-8")
+                recovered = self.storage.load_machines()
+                self.assertEqual(len(recovered), 1)
+                self.assertEqual(recovered[0]["name"], "PC-1")
+
+    def test_preferred_interface_persistence(self):
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            prefs_path = Path(tmp_dir) / "safety_prefs.json"
+            with patch("services.storage_service.SAFETY_PREFS_FILE", prefs_path):
+                self.assertIsNone(self.storage.get_preferred_interface())
+                self.assertTrue(self.storage.set_preferred_interface("192.168.1.10", operator_user="operator"))
+                self.assertEqual(self.storage.get_preferred_interface(), "192.168.1.10")
+                self.assertTrue(self.storage.set_preferred_interface(None, operator_user="operator"))
+                self.assertIsNone(self.storage.get_preferred_interface())
+
 
 if __name__ == "__main__":
     unittest.main()

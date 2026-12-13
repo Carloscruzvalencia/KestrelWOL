@@ -4,6 +4,7 @@ KestrelWOL - Arquitectura Offline-First
 """
 
 from .audit_service import AuditService
+from .oui_service import OuiService
 from .storage_service import StorageService
 from .wol_service import WolService
 from .system_service import SystemService
@@ -14,6 +15,7 @@ from .tray_service import TrayService
 
 __all__ = [
     "AuditService",
+    "OuiService",
     "StorageService",
     "WolService",
     "SystemService",

@@ -8,6 +8,7 @@ import datetime
 import json
 from pathlib import Path
 import re
+import shutil
 import threading
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -115,25 +116,55 @@ class StorageService:
         return sorted(list(seen.values()), key=lambda s: s.lower())
 
     # --------------------------------------------------------------------------
-    # 2. PERSISTENCIA DE MÁQUINAS (machines.json)
+    # 2. PERSISTENCIA DE MÁQUINAS (machines.json + respaldos .bak rotativos)
     # --------------------------------------------------------------------------
+    @staticmethod
+    def _backup_paths(target: Path, max_backups: int = 3) -> List[Path]:
+        return [target.with_name(f"{target.name}.bak{i}") for i in range(1, max_backups + 1)]
+
+    @classmethod
+    def _rotate_machine_backups(cls, target: Path, max_backups: int = 3) -> None:
+        """Crea un respaldo rotativo (.bak1 .. .bak3) antes de sobrescribir machines.json."""
+        if not target.exists():
+            return
+        try:
+            backups = cls._backup_paths(target, max_backups=max_backups)
+            for idx in range(len(backups) - 1, 0, -1):
+                if backups[idx - 1].exists():
+                    backups[idx - 1].replace(backups[idx])
+            shutil.copy2(target, backups[0])
+            SystemService.secure_file_permissions(backups[0])
+        except Exception:
+            pass
+
+    def _try_parse_machines_file(self, path: Path) -> Optional[List[Dict[str, Any]]]:
+        if not path.exists():
+            return None
+        try:
+            with open(path, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            if isinstance(data, list):
+                for item in data:
+                    if isinstance(item, dict):
+                        z = (item.get("zone") or "General").strip()
+                        item["zone"] = self.canonicalize_zone(z, data)
+                return data
+        except Exception:
+            return None
+        return None
+
     def load_machines(self) -> List[Dict[str, Any]]:
         with self._file_lock:
-            if not MACHINES_FILE.exists():
-                return []
-            try:
-                with open(MACHINES_FILE, "r", encoding="utf-8") as f:
-                    data = json.load(f)
-                    if isinstance(data, list):
-                        # Normalizar zonas al cargar
-                        for item in data:
-                            if isinstance(item, dict):
-                                z = (item.get("zone") or "General").strip()
-                                item["zone"] = self.canonicalize_zone(z, data)
-                        return data
-            except Exception:
-                return []
-        return []
+            parsed = self._try_parse_machines_file(MACHINES_FILE)
+            if parsed is not None:
+                return parsed
+
+            # Recuperación automática desde el respaldo rotativo más reciente si hubo corrupción
+            for bak in self._backup_paths(MACHINES_FILE):
+                recovered = self._try_parse_machines_file(bak)
+                if recovered is not None:
+                    return recovered
+            return []
 
     def save_machines(self, machines: List[Dict[str, Any]]) -> bool:
         with self._file_lock:
@@ -143,6 +174,7 @@ class StorageService:
                     if isinstance(m, dict):
                         m["zone"] = self.canonicalize_zone(m.get("zone", "General"), machines)
 
+                self._rotate_machine_backups(MACHINES_FILE)
                 temp_file = MACHINES_FILE.with_suffix(".tmp")
                 with open(temp_file, "w", encoding="utf-8") as f:
                     json.dump(machines, f, indent=4, ensure_ascii=False)
@@ -182,37 +214,82 @@ class StorageService:
                 return False
 
     # --------------------------------------------------------------------------
-    # 3b. PREFERENCIA DE CONFIRMACIÓN DE ENCENDIDO MASIVO (safety_prefs.json)
+    # 3b. PREFERENCIAS OPERATIVAS (safety_prefs.json)
     # --------------------------------------------------------------------------
+    def _load_prefs_dict(self) -> Dict[str, Any]:
+        if not SAFETY_PREFS_FILE.exists():
+            return {}
+        try:
+            with open(SAFETY_PREFS_FILE, "r", encoding="utf-8") as f:
+                data = json.load(f)
+                return data if isinstance(data, dict) else {}
+        except Exception:
+            return {}
+
+    def _save_prefs_dict(self, payload: Dict[str, Any]) -> bool:
+        try:
+            temp_file = SAFETY_PREFS_FILE.with_suffix(".tmp")
+            with open(temp_file, "w", encoding="utf-8") as f:
+                json.dump(payload, f, indent=4)
+            temp_file.replace(SAFETY_PREFS_FILE)
+            SystemService.secure_file_permissions(SAFETY_PREFS_FILE)
+            return True
+        except Exception:
+            return False
+
     def is_safety_confirm_skipped(self) -> bool:
         """Indica si el usuario eligió omitir el aviso previo al encendido masivo."""
         with self._file_lock:
-            if not SAFETY_PREFS_FILE.exists():
-                return False
-            try:
-                with open(SAFETY_PREFS_FILE, "r", encoding="utf-8") as f:
-                    data = json.load(f)
-                    return bool(data.get("skip_safety_confirm"))
-            except Exception:
-                return False
+            return bool(self._load_prefs_dict().get("skip_safety_confirm"))
 
     def set_safety_confirm_skipped(self, skipped: bool, operator_user: str = "operator") -> bool:
         """Guarda si se debe omitir el modal de confirmación de seguridad en encendidos masivos."""
         with self._file_lock:
-            try:
-                payload = {
-                    "skip_safety_confirm": bool(skipped),
-                    "timestamp": datetime.datetime.now(datetime.timezone.utc).isoformat(),
-                    "operator_user": operator_user,
-                }
-                temp_file = SAFETY_PREFS_FILE.with_suffix(".tmp")
-                with open(temp_file, "w", encoding="utf-8") as f:
-                    json.dump(payload, f, indent=4)
-                temp_file.replace(SAFETY_PREFS_FILE)
-                SystemService.secure_file_permissions(SAFETY_PREFS_FILE)
-                return True
-            except Exception:
-                return False
+            payload = self._load_prefs_dict()
+            payload.update({
+                "skip_safety_confirm": bool(skipped),
+                "timestamp": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+                "operator_user": operator_user,
+            })
+            return self._save_prefs_dict(payload)
+
+    def is_minimize_to_tray_on_close(self) -> bool:
+        """Indica si pulsar 'X' debe minimizar a la bandeja manteniendo el programador activo."""
+        with self._file_lock:
+            return bool(self._load_prefs_dict().get("minimize_to_tray_on_close", False))
+
+    def set_minimize_to_tray_on_close(self, enabled: bool, operator_user: str = "operator") -> bool:
+        """Guarda si pulsar 'X' minimiza a la bandeja en lugar de cerrar los servicios."""
+        with self._file_lock:
+            payload = self._load_prefs_dict()
+            payload.update({
+                "minimize_to_tray_on_close": bool(enabled),
+                "timestamp": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+                "operator_user": operator_user,
+            })
+            return self._save_prefs_dict(payload)
+
+    def get_preferred_interface(self) -> Optional[str]:
+        """Devuelve la IP local de la NIC preferida para WoL o None si está en modo automático."""
+        with self._file_lock:
+            val = self._load_prefs_dict().get("preferred_interface")
+            if isinstance(val, str):
+                clean = val.strip()
+                if clean and clean.lower() != "auto":
+                    return clean
+            return None
+
+    def set_preferred_interface(self, interface_ip: Optional[str], operator_user: str = "operator") -> bool:
+        """Persiste la IP de interfaz de red preferida (o None/'auto' para selección automática)."""
+        with self._file_lock:
+            payload = self._load_prefs_dict()
+            clean = (interface_ip or "").strip()
+            payload.update({
+                "preferred_interface": clean if clean and clean.lower() != "auto" else "auto",
+                "timestamp": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+                "operator_user": operator_user,
+            })
+            return self._save_prefs_dict(payload)
 
     # --------------------------------------------------------------------------
     # 4. IPS IGNORADAS DEL ESCÁNER (ignored.json)
@@ -251,7 +328,8 @@ class StorageService:
                 writer = csv.writer(f)
                 writer.writerow([
                     "name", "ip", "mac", "zone",
-                    "schedule_enabled", "schedule_time", "schedule_days"
+                    "schedule_enabled", "schedule_time", "schedule_days",
+                    "subnet_mask", "shutdown_method", "ssh_user", "ssh_key"
                 ])
                 for m in machines:
                     sched = m.get("schedule") or {}
@@ -263,7 +341,11 @@ class StorageService:
                         self._sanitize_csv_cell(m.get("zone", "General")),
                         "true" if sched.get("enabled") else "false",
                         self._sanitize_csv_cell(sched.get("time", "")),
-                        self._sanitize_csv_cell(days_str)
+                        self._sanitize_csv_cell(days_str),
+                        self._sanitize_csv_cell(m.get("subnet_mask", "")),
+                        self._sanitize_csv_cell(m.get("shutdown_method", "")),
+                        self._sanitize_csv_cell(m.get("ssh_user", "")),
+                        self._sanitize_csv_cell(m.get("ssh_key", "")),
                     ])
             return True, f"Inventario exportado exitosamente ({len(machines)} equipos)."
         except Exception as e:
@@ -332,6 +414,13 @@ class StorageService:
                             if token.isdigit() and 0 <= int(token) <= 6:
                                 days_list.append(int(token))
 
+                    raw_subnet = (row.get(col_map.get("subnet_mask", "")) or "").strip()
+                    subnet_mask = re.sub(r"[^0-9./]", "", self._desanitize_csv_cell(raw_subnet))[:18].strip()
+                    raw_method = (row.get(col_map.get("shutdown_method", "")) or "").strip().lower()
+                    shutdown_method = raw_method if raw_method in ("rpc", "ssh_linux", "ssh_windows") else ""
+                    ssh_user = re.sub(r"[^a-zA-Z0-9._-]", "", self._desanitize_csv_cell((row.get(col_map.get("ssh_user", "")) or "").strip()))[:64]
+                    ssh_key = re.sub(r"[\x00-\x1f\x7f]", "", self._desanitize_csv_cell((row.get(col_map.get("ssh_key", "")) or "").strip()))[:260]
+
                     machine_data = {
                         "name": name,
                         "ip": ip,
@@ -343,6 +432,14 @@ class StorageService:
                             "days": sorted(list(set(days_list))) if days_list else [0, 1, 2, 3, 4]
                         }
                     }
+                    if subnet_mask:
+                        machine_data["subnet_mask"] = subnet_mask
+                    if shutdown_method:
+                        machine_data["shutdown_method"] = shutdown_method
+                    if ssh_user:
+                        machine_data["ssh_user"] = ssh_user
+                    if ssh_key:
+                        machine_data["ssh_key"] = ssh_key
 
                     if norm_mac in machines_by_mac:
                         # Actualizar equipo existente

@@ -89,9 +89,39 @@ python cli.py --check-services <IP_EQUIPO>
 python cli.py --shutdown <IP_EQUIPO>
 python cli.py --reboot <IP_EQUIPO>
 
+# Encender un equipo puntual sin registrarlo previamente en machines.json
+python cli.py --wake-mac AA:BB:CC:DD:EE:FF --ip 192.168.1.50 --subnet-mask /24
+
+# Listar interfaces de red (NICs físicas/virtuales) y forzar interfaz de salida WoL
+python cli.py --list-interfaces
+python cli.py --all --interface 192.168.1.10
+
+# Verificar integridad criptográfica SHA-256 de audit.log
+python cli.py --verify-audit
+
 # Exportar o importar masivamente la base de datos a CSV
 python cli.py --export-csv "inventario.csv"
 python cli.py --import-csv "inventario.csv"
+```
+
+---
+
+## 📦 Empaquetado Portable (`--onedir`) y Verificación SHA-256
+
+Para evitar falsos positivos heurísticos de Windows Defender / SmartScreen habituales en binarios `--onefile` con descompresión en `%TEMP%`, **KestrelWOL** se compila en modo **`--onedir` sin UPX** mediante [KestrelWOL.spec](KestrelWOL.spec) y [build_release.py](build_release.py):
+
+```bash
+pip install pyinstaller
+python build_release.py
+```
+
+El proceso genera:
+- `dist/KestrelWOL-v1.0.0-win64-onedir.zip` (carpeta portable `KestrelWOL/` con `KestrelWOL.exe` y sus DLLs sin auto-extracción temporal).
+- `dist/SHA256SUMS.txt` con las huellas SHA-256 verificables antes de ejecutar:
+
+```powershell
+Get-FileHash .\dist\KestrelWOL-v1.0.0-win64-onedir.zip -Algorithm SHA256
+Get-FileHash .\dist\KestrelWOL\KestrelWOL.exe -Algorithm SHA256
 ```
 
 ---

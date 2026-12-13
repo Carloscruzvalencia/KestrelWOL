@@ -1,0 +1,72 @@
+# -*- mode: python ; coding: utf-8 -*-
+"""
+PyInstaller Spec (--onedir) para KestrelWOL
+Compilación en directorio (--onedir) sin compresión UPX para minimizar
+falsos positivos heurísticos (Trojan:Win32/Wacatac) en Windows Defender y SmartScreen.
+"""
+
+from pathlib import Path
+
+ROOT_DIR = Path(SPECPATH).resolve()
+ICON_PATH = ROOT_DIR / "build" / "kestrelwol.ico"
+
+added_datas = [
+    ("services/oui_db.zlib", "services"),
+    ("assets", "assets"),
+    ("docs", "docs"),
+    ("examples", "examples"),
+    ("LICENSE", "."),
+    ("PRIVACY.md", "."),
+    ("README.md", "."),
+]
+
+a = Analysis(
+    ["main.py"],
+    pathex=[str(ROOT_DIR)],
+    binaries=[],
+    datas=added_datas,
+    hiddenimports=[
+        "cli",
+        "customtkinter",
+        "pystray._win32",
+        "PIL._tkinter_finder",
+        "wakeonlan",
+    ],
+    hookspath=[],
+    hooksconfig={},
+    runtime_hooks=[],
+    excludes=[],
+    noarchive=False,
+    optimize=0,
+)
+
+pyz = PYZ(a.pure)
+
+exe = EXE(
+    pyz,
+    a.scripts,
+    [],
+    exclude_binaries=True,
+    name="KestrelWOL",
+    debug=False,
+    bootloader_ignore_signals=False,
+    strip=False,
+    upx=False,
+    console=False,
+    disable_windowed_traceback=False,
+    argv_emulation=False,
+    target_arch=None,
+    codesign_identity=None,
+    entitlements_file=None,
+    icon=str(ICON_PATH) if ICON_PATH.exists() else None,
+)
+
+coll = COLLECT(
+    exe,
+    a.binaries,
+    a.datas,
+    strip=False,
+    upx=False,
+    upx_exclude=[],
+    name="KestrelWOL",
+)

@@ -34,6 +34,9 @@ class DeviceGridView(ctk.CTkScrollableFrame):
         on_remote_control_device: Optional[Callable[[Dict[str, Any]], None]] = None,
         on_launch_rdp: Optional[Callable[[Dict[str, Any]], None]] = None,
         on_launch_ssh: Optional[Callable[[Dict[str, Any]], None]] = None,
+        on_power_action: Optional[Callable[[Dict[str, Any], str], None]] = None,
+        on_move_card: Optional[Callable[[Dict[str, Any], int], None]] = None,
+        on_reorder_drop: Optional[Callable[[Dict[str, Any], Dict[str, Any]], None]] = None,
         **kwargs
     ):
         super().__init__(
@@ -51,10 +54,14 @@ class DeviceGridView(ctk.CTkScrollableFrame):
         self.on_remote_control_device = on_remote_control_device
         self.on_launch_rdp = on_launch_rdp
         self.on_launch_ssh = on_launch_ssh
+        self.on_power_action = on_power_action
+        self.on_move_card = on_move_card
+        self.on_reorder_drop = on_reorder_drop
 
         self._cards: List[DeviceCardComponent] = []
         self._current_cols = 2
         self._last_devices: List[Dict[str, Any]] = []
+        self._last_status_map: Dict[str, str] = {}
         self._show_network_info = False
         self._resize_job: Optional[str] = None
 
@@ -63,9 +70,15 @@ class DeviceGridView(ctk.CTkScrollableFrame):
         parent_frame = getattr(self, "_parent_frame", self)
         parent_frame.bind("<Configure>", self._on_configure)
 
-    def render_devices(self, devices: List[Dict[str, Any]]) -> None:
+    def render_devices(
+        self,
+        devices: List[Dict[str, Any]],
+        status_map: Optional[Dict[str, str]] = None,
+    ) -> None:
         """Limpia y reconstruye la cuadrícula con los dispositivos recibidos."""
         self._last_devices = list(devices)
+        if status_map is not None:
+            self._last_status_map = dict(status_map)
 
         # Destruir únicamente las tarjetas previas y el mensaje de vacío
         for card in self._cards:
@@ -110,8 +123,15 @@ class DeviceGridView(ctk.CTkScrollableFrame):
                 on_remote_control=self.on_remote_control_device,
                 on_launch_rdp=self.on_launch_rdp,
                 on_launch_ssh=self.on_launch_ssh,
+                on_power_action=self.on_power_action,
+                on_move_card=self.on_move_card,
+                on_reorder_drop=self.on_reorder_drop,
                 show_network_info=self._show_network_info
             )
+            c_key = (machine.get("mac") or "").replace("-", ":").lower() or machine.get("ip", "")
+            cached_st = self._last_status_map.get(c_key)
+            if cached_st:
+                card.update_status(cached_st)
             card.grid(row=row, column=col, padx=8, pady=8, sticky="nsew")
             self._cards.append(card)
 
@@ -145,7 +165,7 @@ class DeviceGridView(ctk.CTkScrollableFrame):
         if new_cols != self._current_cols:
             self._current_cols = new_cols
             if self._last_devices:
-                self.render_devices(self._last_devices)
+                self.render_devices(self._last_devices, status_map=self._last_status_map)
 
     def cancel_pending_jobs(self) -> None:
         """Cancela temporizadores pendientes antes de destruir la vista."""

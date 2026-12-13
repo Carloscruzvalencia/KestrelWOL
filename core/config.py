@@ -52,6 +52,8 @@ APP_SUBTITLE: str = "Panel de encendido remoto y telemetría de red"
 SINGLE_INSTANCE_HOST: str = "127.0.0.1"
 SINGLE_INSTANCE_PORT: int = 47830
 SINGLE_INSTANCE_RESTORE_MSG: bytes = b"RESTORE"
+SINGLE_INSTANCE_MUTEX_NAME: str = "Local\\KestrelWOL_SingleInstance_Mutex"
+SINGLE_INSTANCE_PORT_FILE: Path = DATA_DIR / "instance.port"
 
 # ==============================================================================
 # 3. DIRECTIVAS DE SEGURIDAD, ELÉCTRICAS Y CIBERSEGURIDAD
@@ -67,6 +69,8 @@ AUDIT_LOG_BACKUP_COUNT: int = 5             # Hasta 5 rotaciones históricas
 MONITOR_INTERVAL_SECONDS: float = 12.0      # Ciclo de escaneo de estado
 MONITOR_ITEM_SLEEP_SECONDS: float = 0.3     # Pausa entre pings para 0% picos de CPU
 SCHEDULE_CHECK_INTERVAL_SECONDS: float = 15.0 # Verificación de encendido programado
+ACTION_VERIFY_TIMEOUT_SECONDS: float = 60.0 # Margen de verificación tras Encender/Apagar
+ACTION_VERIFY_POLL_SECONDS: float = 2.0     # Intervalo de sondeo durante transición
 
 # ==============================================================================
 # 4. PALETA DE COLORES (THEME: INDUSTRIAL ENTERPRISE DARK MODE)
@@ -141,6 +145,38 @@ STATUS_COLORS: Dict[str, Dict[str, str]] = {
         "icon_fill": "#161920",
         "icon_outline": "#475569",
     },
+    "booting": {
+        "text": "ARRANCANDO...",
+        "dot": "#3B82F6",
+        "bg": "#161920",
+        "fg": "#3B82F6",
+        "icon_fill": "#0E1626",
+        "icon_outline": "#3B82F6",
+    },
+    "shutting_down": {
+        "text": "APAGANDO...",
+        "dot": "#F59E0B",
+        "bg": "#161920",
+        "fg": "#F59E0B",
+        "icon_fill": "#1E180E",
+        "icon_outline": "#F59E0B",
+    },
+    "boot_failed": {
+        "text": "FALLO ARRANQUE",
+        "dot": "#EF4444",
+        "bg": "#161920",
+        "fg": "#EF4444",
+        "icon_fill": "#1A1114",
+        "icon_outline": "#EF4444",
+    },
+    "shutdown_failed": {
+        "text": "FALLO APAGADO",
+        "dot": "#EF4444",
+        "bg": "#161920",
+        "fg": "#EF4444",
+        "icon_fill": "#1A1114",
+        "icon_outline": "#EF4444",
+    },
 }
 
 # ==============================================================================
@@ -178,9 +214,9 @@ MODAL_SIZES: Dict[str, Tuple[int, int]] = {
     "legal_terms": (740, 640),
     "safety_confirm": (680, 440),
     "audit_viewer": (800, 500),
-    "device_edit": (480, 600),
+    "device_edit": (560, 680),
     "schedule": (540, 600),
-    "scanner": (760, 540),
+    "scanner": (880, 560),
     "ignored_manager": (380, 460),
     "remote_control": (600, 560),
 }

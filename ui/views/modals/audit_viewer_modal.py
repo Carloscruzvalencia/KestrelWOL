@@ -8,6 +8,8 @@ from typing import Optional
 import customtkinter as ctk
 
 from core.config import (
+    ACCENT_EMERALD,
+    ACCENT_ROSE,
     AUDIT_LOG_FILE,
     BG_BORDER,
     BG_BORDER_BUTTON,
@@ -15,6 +17,7 @@ from core.config import (
     BG_CARD,
     BG_CONTAINER_DARK,
     BG_DARK,
+    BG_ROW,
     FONTS,
     HOVER_SECONDARY,
     MODAL_SIZES,
@@ -81,10 +84,46 @@ class AuditViewerModal(ctk.CTkToplevel):
             border_width=1,
             border_color=BG_BORDER_BUTTON,
             text_color=TEXT_SECONDARY,
+            width=0,
             height=28,
             corner_radius=UI_RADIUS,
             command=self.load_log
-        ).pack(side=tk.RIGHT, padx=14, pady=10)
+        ).pack(side=tk.RIGHT, padx=(6, 14), pady=10)
+
+        ctk.CTkButton(
+            header,
+            text="Verificar Integridad",
+            image=get_icon("shield", TEXT_SECONDARY, 14),
+            compound="left",
+            font=FONTS["caption_bold"],
+            fg_color=BG_BTN_SECONDARY,
+            hover_color=HOVER_SECONDARY,
+            border_width=1,
+            border_color=BG_BORDER_BUTTON,
+            text_color=TEXT_SECONDARY,
+            width=0,
+            height=28,
+            corner_radius=UI_RADIUS,
+            command=self.verify_integrity
+        ).pack(side=tk.RIGHT, padx=(0, 6), pady=10)
+
+        self.integrity_banner = ctk.CTkFrame(
+            self,
+            fg_color=BG_ROW,
+            border_width=1,
+            border_color=BG_BORDER,
+            corner_radius=UI_RADIUS,
+        )
+        self.integrity_banner.pack(fill=tk.X, padx=16, pady=(0, 8))
+
+        self.lbl_integrity = ctk.CTkLabel(
+            self.integrity_banner,
+            text="Pulsa 'Verificar Integridad' para validar la cadena criptográfica SHA-256.",
+            font=FONTS["caption_bold"],
+            text_color=TEXT_MUTED,
+            anchor="w",
+        )
+        self.lbl_integrity.pack(fill=tk.X, padx=12, pady=6)
 
         footer = ctk.CTkFrame(self, fg_color="transparent")
         footer.pack(side=tk.BOTTOM, fill=tk.X, padx=16, pady=(0, 14))
@@ -132,3 +171,13 @@ class AuditViewerModal(ctk.CTkToplevel):
         else:
             self.txt_log.insert(tk.END, "El archivo audit.log aún no contiene registros.\n")
         self.txt_log.configure(state="disabled")
+
+    def verify_integrity(self) -> None:
+        """Verifica toda la cadena SHA-256 de audit.log y alerta en rojo si está rota."""
+        res = self.audit.verify_integrity()
+        if res.get("valid"):
+            self.integrity_banner.configure(fg_color="#0D1F18", border_color=ACCENT_EMERALD)
+            self.lbl_integrity.configure(text=res["message"], text_color=ACCENT_EMERALD)
+        else:
+            self.integrity_banner.configure(fg_color="#2A1114", border_color=ACCENT_ROSE)
+            self.lbl_integrity.configure(text=res["message"], text_color=ACCENT_ROSE)

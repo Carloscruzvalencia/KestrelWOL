@@ -3,6 +3,8 @@ Tests unitarios para AuditService (Auditoría Forense y Hash Chaining SHA-256).
 """
 
 import hashlib
+from pathlib import Path
+import tempfile
 import unittest
 from services.audit_service import AuditService
 
@@ -75,6 +77,36 @@ class TestAuditService(unittest.TestCase):
         )
 
         self.assertEqual(self.audit._last_hash, expected_hash)
+
+    def test_verify_integrity_detects_valid_and_tampered_chains(self):
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            log_path = Path(tmp_dir) / "audit.log"
+            prev = "GENESIS_NODE_ROOT"
+            lines = []
+            for idx in (1, 2):
+                msg = f"[USER: op] [ACTION: WAKE] [HOST: PC-{idx}] [IP: 10.0.0.{idx}] [MAC: 00:11:22:33:44:0{idx}] [STATUS: SUCCESS]"
+                sig = hashlib.sha256(f"{prev}|{msg}".encode("utf-8")).hexdigest()[:16]
+                prev = sig
+                lines.append(f"2026-12-13T20:00:0{idx}+0100 | {msg} [INTEGRITY: {sig}]\n")
+
+            log_path.write_text("".join(lines), encoding="utf-8")
+            ok_res = AuditService.verify_integrity(log_path)
+            self.assertTrue(ok_res["valid"])
+            self.assertEqual(ok_res["verified_lines"], 2)
+
+            # Manipular la primera línea manteniendo la firma original
+            tampered = [lines[0].replace("PC-1", "PC-FAKE"), lines[1]]
+            log_path.write_text("".join(tampered), encoding="utf-8")
+            bad_res = AuditService.verify_integrity(log_path)
+            self.assertFalse(bad_res["valid"])
+            self.assertEqual(bad_res["broken_line"], 1)
+
+            # Truncar firma en la segunda línea
+            truncated = [lines[0], lines[1].split("[INTEGRITY:")[0] + "\n"]
+            log_path.write_text("".join(truncated), encoding="utf-8")
+            trunc_res = AuditService.verify_integrity(log_path)
+            self.assertFalse(trunc_res["valid"])
+            self.assertEqual(trunc_res["broken_line"], 2)
 
 
 if __name__ == "__main__":
