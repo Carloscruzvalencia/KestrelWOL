@@ -8,6 +8,8 @@ from __future__ import annotations
 import threading
 from typing import Callable, Optional
 
+from core.config import ASSETS_DIR
+
 try:
     from PIL import Image, ImageDraw
     import pystray
@@ -37,12 +39,18 @@ class TrayService:
         self._lock = threading.Lock()
 
     def _generate_icon_image(self) -> Image.Image:
-        """Genera un icono circular nítido en memoria sin dependencias externas."""
+        """Carga el icono oficial de bandeja o genera un respaldo vectorial en memoria."""
+        icon_path = ASSETS_DIR / "logo-icon.png"
+        if Image is not None and icon_path.exists():
+            try:
+                resample = getattr(getattr(Image, "Resampling", Image), "LANCZOS", Image.BICUBIC)
+                with Image.open(icon_path) as src:
+                    return src.convert("RGBA").resize((64, 64), resample)
+            except Exception:
+                pass
         img = Image.new("RGBA", (64, 64), (0, 0, 0, 0))
         dc = ImageDraw.Draw(img)
-        # Círculo base oscuro
         dc.ellipse((4, 4, 60, 60), fill="#0f172a", outline="#334155", width=2)
-        # Indicador esmeralda central (señal de actividad)
         dc.ellipse((20, 20, 44, 44), fill="#10b981")
         return img
 

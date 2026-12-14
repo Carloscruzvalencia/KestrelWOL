@@ -7,10 +7,16 @@ import tkinter as tk
 from typing import Callable, Optional
 import customtkinter as ctk
 
+try:
+    from PIL import Image
+except ImportError:
+    Image = None  # type: ignore[assignment]
+
 from core.config import (
     ACCENT_EMERALD,
     APP_SUBTITLE,
     APP_TITLE,
+    ASSETS_DIR,
     BG_BORDER,
     BG_BORDER_BUTTON,
     BG_BTN_SECONDARY,
@@ -64,6 +70,7 @@ class HeaderView(ctk.CTkFrame):
         self.on_import_csv = on_import_csv
         self.on_export_csv = on_export_csv
         self._admin_buttons = []
+        self._brand_logo_img = None
 
         self._build_ui()
 
@@ -73,6 +80,26 @@ class HeaderView(ctk.CTkFrame):
 
         title_row = ctk.CTkFrame(title_box, fg_color="transparent")
         title_row.pack(anchor="w")
+
+        logo_path = ASSETS_DIR / "logo-mark.png"
+        if not logo_path.exists():
+            logo_path = ASSETS_DIR / "logo-icon.png"
+        if Image is not None and logo_path.exists():
+            try:
+                pil_logo = Image.open(logo_path).convert("RGBA")
+                self._brand_logo_img = ctk.CTkImage(
+                    light_image=pil_logo,
+                    dark_image=pil_logo,
+                    size=(34, 34),
+                )
+                lbl_logo = ctk.CTkLabel(
+                    title_row,
+                    text="",
+                    image=self._brand_logo_img,
+                )
+                lbl_logo.pack(side=tk.LEFT, padx=(0, 10))
+            except Exception:
+                pass
 
         lbl_title = ctk.CTkLabel(
             title_row,

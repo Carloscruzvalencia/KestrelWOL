@@ -37,11 +37,10 @@ def _sha256_file(path: Path) -> str:
 
 def _generate_ico() -> None:
     png_path = ROOT_DIR / "assets" / "logo-icon.png"
-    ico_path = BUILD_DIR / "kestrelwol.ico"
-    BUILD_DIR.mkdir(parents=True, exist_ok=True)
+    ico_path = ROOT_DIR / "assets" / "kestrelwol.ico"
     if png_path.exists():
         img = Image.open(png_path).convert("RGBA")
-        img.save(ico_path, format="ICO", sizes=[(256, 256), (128, 128), (64, 64), (32, 32), (16, 16)])
+        img.save(ico_path, format="ICO", sizes=[(256, 256), (128, 128), (64, 64), (48, 48), (32, 32), (16, 16)])
 
 
 def _zip_onedir(onedir_path: Path, zip_path: Path) -> None:

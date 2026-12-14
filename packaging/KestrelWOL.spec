@@ -8,7 +8,7 @@ falsos positivos heurísticos (Trojan:Win32/Wacatac) en Windows Defender y Smart
 from pathlib import Path
 
 ROOT_DIR = Path(SPECPATH).resolve().parent
-ICON_PATH = ROOT_DIR / "build" / "kestrelwol.ico"
+ICON_PATH = ROOT_DIR / "assets" / "kestrelwol.ico"
 
 added_datas = [
     (str(ROOT_DIR / "services/oui_db.zlib"), "services"),

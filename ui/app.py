@@ -15,6 +15,7 @@ import customtkinter as ctk
 
 from core.config import (
     APP_TITLE,
+    ASSETS_DIR,
     BG_DARK,
     WINDOW_DEFAULT_SIZE,
     WINDOW_MIN_HEIGHT,
@@ -56,6 +57,7 @@ class WakeOnLanApp(ctk.CTk, KioskControllerMixin, DeviceActionsMixin, PowerEngin
         self.geometry(WINDOW_DEFAULT_SIZE)
         self.minsize(WINDOW_MIN_WIDTH, WINDOW_MIN_HEIGHT)
         self.configure(fg_color=BG_DARK)
+        self._apply_window_icon()
 
         self.storage_service = StorageService()
         self.audit_service = AuditService()
@@ -90,6 +92,24 @@ class WakeOnLanApp(ctk.CTk, KioskControllerMixin, DeviceActionsMixin, PowerEngin
 
         self._init_services()
         self.protocol("WM_DELETE_WINDOW", self._handle_window_close)
+
+    def _apply_window_icon(self) -> None:
+        ico_path = ASSETS_DIR / "kestrelwol.ico"
+        if ico_path.exists():
+            try:
+                self.iconbitmap(default=str(ico_path))
+            except Exception:
+                try:
+                    self.iconbitmap(str(ico_path))
+                except Exception:
+                    pass
+        png_path = ASSETS_DIR / "logo-icon.png"
+        if png_path.exists():
+            try:
+                self._window_icon_img = tk.PhotoImage(file=str(png_path))
+                self.iconphoto(True, self._window_icon_img)
+            except Exception:
+                pass
 
     def _build_layout(self) -> None:
         self.header_view = HeaderView(
