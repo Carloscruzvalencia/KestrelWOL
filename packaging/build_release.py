@@ -3,8 +3,8 @@ Script de empaquetado oficial de KestrelWOL (--onedir ZIP + SHA256SUMS.txt).
 Reduce drásticamente los falsos positivos heurísticos de Defender/SmartScreen frente a --onefile.
 
 Uso:
-    python build_release.py
-    python build_release.py --skip-tests
+    python packaging/build_release.py
+    python packaging/build_release.py --skip-tests
 """
 
 import argparse
@@ -16,12 +16,15 @@ import zipfile
 
 from PIL import Image
 
+ROOT_DIR = Path(__file__).resolve().parent.parent
+if str(ROOT_DIR) not in sys.path:
+    sys.path.insert(0, str(ROOT_DIR))
+
 from core.config import APP_VERSION
 
-ROOT_DIR = Path(__file__).resolve().parent
 BUILD_DIR = ROOT_DIR / "build"
 DIST_DIR = ROOT_DIR / "dist"
-SPEC_FILE = ROOT_DIR / "KestrelWOL.spec"
+SPEC_FILE = Path(__file__).resolve().parent / "KestrelWOL.spec"
 
 
 def _sha256_file(path: Path) -> str:

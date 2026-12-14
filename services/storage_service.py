@@ -3,29 +3,33 @@ Servicio de Persistencia y Normalización Canónica (services/storage_service.py
 KestrelWOL - Arquitectura Offline-First
 """
 
-import csv
 import datetime
 import json
+import os
 from pathlib import Path
-import re
 import shutil
+import stat
 import threading
-from typing import Any, Dict, List, Optional, Tuple
+import time
+from typing import Any, Dict, List, Optional
 
 from core.config import (
     APP_VERSION,
     IGNORED_FILE,
+    KIOSK_PREFS_FILE,
     MACHINES_FILE,
     SAFETY_PREFS_FILE,
     TERMS_FILE,
 )
+from services.csv_inventory_io import CsvInventoryMixin
+from services.kiosk_pin_store import KioskPinStoreMixin
 from services.system_service import SystemService
 
 
-class StorageService:
+class StorageService(KioskPinStoreMixin, CsvInventoryMixin):
     """
     Gestiona la persistencia de datos en archivos JSON locales de forma atómica y thread-safe.
-    Garantiza la normalización canónica de zonas para evitar fragmentación ('a' vs 'A').
+    Delega PIN Kiosco en `KioskPinStoreMixin` e I/O CSV en `CsvInventoryMixin`.
     """
     _instance = None
     _lock = threading.Lock()
@@ -40,28 +44,14 @@ class StorageService:
     def __init__(self):
         if self._initialized:
             return
-        self._file_lock = threading.Lock()
+        self._file_lock = threading.RLock()
         self._initialized = True
 
-    @staticmethod
-    def _sanitize_csv_cell(val: Any) -> str:
-        """
-        Previene ataques de CSV Formula Injection / DDE (CWE-1236).
-        Si un valor comienza con =, +, -, @ o caracteres de control,
-        se antepone un apóstrofe (') para forzar a hojas de cálculo a tratarlo como texto plano.
-        """
-        s = str(val if val is not None else "")
-        if s and s[0] in ("=", "+", "-", "@", "\t", "\r"):
-            return f"'{s}"
-        return s
+    def _kiosk_prefs_path(self) -> Path:
+        return KIOSK_PREFS_FILE
 
-    @staticmethod
-    def _desanitize_csv_cell(val: str) -> str:
-        """Elimina el escape de apóstrofe introducido por sanitización previa."""
-        s = str(val or "").strip()
-        if s.startswith("'") and len(s) > 1 and s[1] in ("=", "+", "-", "@", "\t", "\r"):
-            return s[1:]
-        return s
+    def _machines_path(self) -> Path:
+        return MACHINES_FILE
 
     # --------------------------------------------------------------------------
     # 1. NORMALIZACIÓN CANÓNICA DE ZONAS
@@ -155,34 +145,56 @@ class StorageService:
 
     def load_machines(self) -> List[Dict[str, Any]]:
         with self._file_lock:
-            parsed = self._try_parse_machines_file(MACHINES_FILE)
-            if parsed is not None:
-                return parsed
+            with SystemService.interprocess_file_lock(MACHINES_FILE.with_suffix(".lock")):
+                for attempt in range(3):
+                    parsed = self._try_parse_machines_file(MACHINES_FILE)
+                    if parsed is not None:
+                        return parsed
+                    if not MACHINES_FILE.exists():
+                        break
+                    if attempt < 2:
+                        time.sleep(0.05)
 
-            # Recuperación automática desde el respaldo rotativo más reciente si hubo corrupción
-            for bak in self._backup_paths(MACHINES_FILE):
-                recovered = self._try_parse_machines_file(bak)
-                if recovered is not None:
-                    return recovered
-            return []
+                # Recuperación automática desde el respaldo rotativo más reciente si hubo corrupción
+                for bak in self._backup_paths(MACHINES_FILE):
+                    recovered = self._try_parse_machines_file(bak)
+                    if recovered is not None:
+                        return recovered
+                return []
 
     def save_machines(self, machines: List[Dict[str, Any]]) -> bool:
-        with self._file_lock:
-            try:
-                # Normalizar zonas de todas las máquinas antes de escribir
-                for m in machines:
-                    if isinstance(m, dict):
-                        m["zone"] = self.canonicalize_zone(m.get("zone", "General"), machines)
+        from services.wol_service import WolService
 
-                self._rotate_machine_backups(MACHINES_FILE)
-                temp_file = MACHINES_FILE.with_suffix(".tmp")
-                with open(temp_file, "w", encoding="utf-8") as f:
-                    json.dump(machines, f, indent=4, ensure_ascii=False)
-                temp_file.replace(MACHINES_FILE)
-                SystemService.secure_file_permissions(MACHINES_FILE)
-                return True
-            except Exception:
-                return False
+        if WolService.detect_dependency_cycle(machines) is not None:
+            return False
+
+        with self._file_lock:
+            with SystemService.interprocess_file_lock(MACHINES_FILE.with_suffix(".lock")):
+                try:
+                    # Normalizar zonas de todas las máquinas antes de escribir
+                    for m in machines:
+                        if isinstance(m, dict):
+                            m["zone"] = self.canonicalize_zone(m.get("zone", "General"), machines)
+
+                    if MACHINES_FILE.exists():
+                        try:
+                            os.chmod(MACHINES_FILE, stat.S_IREAD | stat.S_IWRITE)
+                        except Exception:
+                            pass
+                    self._rotate_machine_backups(MACHINES_FILE)
+                    temp_file = MACHINES_FILE.with_suffix(".tmp")
+                    with open(temp_file, "w", encoding="utf-8") as f:
+                        json.dump(machines, f, indent=4, ensure_ascii=False)
+                    temp_file.replace(MACHINES_FILE)
+                    SystemService.secure_file_permissions(MACHINES_FILE)
+                    if self.is_kiosk_mode_enabled():
+                        try:
+                            os.chmod(MACHINES_FILE, stat.S_IREAD)
+                        except Exception:
+                            pass
+                    return True
+                except Exception:
+                    return False
 
     # --------------------------------------------------------------------------
     # 3. TÉRMINOS LEGALES (terms_accepted.json)
@@ -207,8 +219,11 @@ class StorageService:
                     "operator_user": operator_user,
                     "version": APP_VERSION,
                 }
-                with open(TERMS_FILE, "w", encoding="utf-8") as f:
+                temp_file = TERMS_FILE.with_suffix(".tmp")
+                with open(temp_file, "w", encoding="utf-8") as f:
                     json.dump(payload, f, indent=4)
+                temp_file.replace(TERMS_FILE)
+                SystemService.secure_file_permissions(TERMS_FILE)
                 return True
             except Exception:
                 return False
@@ -308,155 +323,13 @@ class StorageService:
     def save_ignored_ips(self, ips: List[str]) -> bool:
         with self._file_lock:
             try:
-                with open(IGNORED_FILE, "w", encoding="utf-8") as f:
+                temp_file = IGNORED_FILE.with_suffix(".tmp")
+                with open(temp_file, "w", encoding="utf-8") as f:
                     json.dump(ips, f, indent=4)
+                temp_file.replace(IGNORED_FILE)
+                SystemService.secure_file_permissions(IGNORED_FILE)
                 return True
             except Exception:
                 return False
 
     # --------------------------------------------------------------------------
-    # 5. IMPORTACIÓN Y EXPORTACIÓN DE INVENTARIO (CSV)
-    # --------------------------------------------------------------------------
-    def export_machines_to_csv(self, filepath: Path) -> Tuple[bool, str]:
-        """
-        Exporta el inventario completo de equipos a formato CSV estándar.
-        Cabeceras: name,ip,mac,zone,schedule_enabled,schedule_time,schedule_days
-        """
-        machines = self.load_machines()
-        try:
-            with open(filepath, "w", newline="", encoding="utf-8-sig") as f:
-                writer = csv.writer(f)
-                writer.writerow([
-                    "name", "ip", "mac", "zone",
-                    "schedule_enabled", "schedule_time", "schedule_days",
-                    "subnet_mask", "shutdown_method", "ssh_user", "ssh_key"
-                ])
-                for m in machines:
-                    sched = m.get("schedule") or {}
-                    days_str = ";".join(str(d) for d in sched.get("days", []))
-                    writer.writerow([
-                        self._sanitize_csv_cell(m.get("name", "")),
-                        self._sanitize_csv_cell(m.get("ip", "")),
-                        self._sanitize_csv_cell(m.get("mac", "")),
-                        self._sanitize_csv_cell(m.get("zone", "General")),
-                        "true" if sched.get("enabled") else "false",
-                        self._sanitize_csv_cell(sched.get("time", "")),
-                        self._sanitize_csv_cell(days_str),
-                        self._sanitize_csv_cell(m.get("subnet_mask", "")),
-                        self._sanitize_csv_cell(m.get("shutdown_method", "")),
-                        self._sanitize_csv_cell(m.get("ssh_user", "")),
-                        self._sanitize_csv_cell(m.get("ssh_key", "")),
-                    ])
-            return True, f"Inventario exportado exitosamente ({len(machines)} equipos)."
-        except Exception as e:
-            return False, f"Error al exportar archivo CSV: {e}"
-
-    def import_machines_from_csv(self, filepath: Path) -> Tuple[int, int, str]:
-        """
-        Importa y fusiona equipos desde un archivo CSV con validación estricta de sintaxis.
-        Devuelve: (nuevos_añadidos, actualizados, mensaje_resumen).
-        """
-        if not filepath.exists():
-            return 0, 0, "El archivo especificado no existe."
-
-        mac_regex = re.compile(r"^([0-9A-Fa-f]{2}[:-]){5}([0-9A-Fa-f]{2})$")
-        ip_regex = re.compile(r"^(?:(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\.){3}(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)$")
-
-        current_machines = self.load_machines()
-        # Mapeo por MAC normalizada
-        machines_by_mac = {
-            m.get("mac", "").replace("-", ":").lower(): m
-            for m in current_machines if m.get("mac")
-        }
-
-        added = 0
-        updated = 0
-        invalid_rows = 0
-
-        try:
-            with open(filepath, "r", encoding="utf-8-sig") as f:
-                reader = csv.DictReader(f)
-                if not reader.fieldnames:
-                    return 0, 0, "El archivo CSV está vacío o no tiene encabezados válidos."
-
-                # Normalizar nombres de columnas (minúsculas y sin espacios)
-                col_map = {c.strip().lower(): c for c in reader.fieldnames}
-
-                for row_idx, row in enumerate(reader, start=2):
-                    # Obtener campos tolerando variaciones y desescapando fórmulas
-                    raw_name = (row.get(col_map.get("name", "")) or row.get("nombre") or "").strip()
-                    raw_ip = (row.get(col_map.get("ip", "")) or "").strip()
-                    raw_mac = (row.get(col_map.get("mac", "")) or "").strip()
-                    raw_zone = (row.get(col_map.get("zone", "")) or row.get("zona") or "General").strip()
-
-                    name = re.sub(r"[\x00-\x1f\x7f]", "", self._desanitize_csv_cell(raw_name))[:64].strip()
-                    ip = self._desanitize_csv_cell(raw_ip)
-                    mac = self._desanitize_csv_cell(raw_mac)
-                    zone = re.sub(r"[\x00-\x1f\x7f]", "", self._desanitize_csv_cell(raw_zone))[:40].strip() or "General"
-
-                    if not name or not ip or not mac:
-                        invalid_rows += 1
-                        continue
-
-                    # Validación de formato IP y MAC estricta
-                    if not ip_regex.match(ip) or not mac_regex.match(mac):
-                        invalid_rows += 1
-                        continue
-
-                    norm_mac = mac.replace("-", ":").lower()
-
-                    sched_en = (row.get(col_map.get("schedule_enabled", "")) or "").strip().lower() in ("1", "true", "yes", "si", "sí")
-                    sched_time = (row.get(col_map.get("schedule_time", "")) or "").strip()
-                    days_raw = (row.get(col_map.get("schedule_days", "")) or "").strip()
-                    days_list: List[int] = []
-                    if days_raw:
-                        for token in re.split(r"[,;|\s]+", days_raw):
-                            if token.isdigit() and 0 <= int(token) <= 6:
-                                days_list.append(int(token))
-
-                    raw_subnet = (row.get(col_map.get("subnet_mask", "")) or "").strip()
-                    subnet_mask = re.sub(r"[^0-9./]", "", self._desanitize_csv_cell(raw_subnet))[:18].strip()
-                    raw_method = (row.get(col_map.get("shutdown_method", "")) or "").strip().lower()
-                    shutdown_method = raw_method if raw_method in ("rpc", "ssh_linux", "ssh_windows") else ""
-                    ssh_user = re.sub(r"[^a-zA-Z0-9._-]", "", self._desanitize_csv_cell((row.get(col_map.get("ssh_user", "")) or "").strip()))[:64]
-                    ssh_key = re.sub(r"[\x00-\x1f\x7f]", "", self._desanitize_csv_cell((row.get(col_map.get("ssh_key", "")) or "").strip()))[:260]
-
-                    machine_data = {
-                        "name": name,
-                        "ip": ip,
-                        "mac": norm_mac,
-                        "zone": self.canonicalize_zone(zone, current_machines),
-                        "schedule": {
-                            "enabled": sched_en,
-                            "time": sched_time or "08:00",
-                            "days": sorted(list(set(days_list))) if days_list else [0, 1, 2, 3, 4]
-                        }
-                    }
-                    if subnet_mask:
-                        machine_data["subnet_mask"] = subnet_mask
-                    if shutdown_method:
-                        machine_data["shutdown_method"] = shutdown_method
-                    if ssh_user:
-                        machine_data["ssh_user"] = ssh_user
-                    if ssh_key:
-                        machine_data["ssh_key"] = ssh_key
-
-                    if norm_mac in machines_by_mac:
-                        # Actualizar equipo existente
-                        machines_by_mac[norm_mac].update(machine_data)
-                        updated += 1
-                    else:
-                        machines_by_mac[norm_mac] = machine_data
-                        current_machines.append(machine_data)
-                        added += 1
-
-            if added > 0 or updated > 0:
-                self.save_machines(current_machines)
-
-            msg = f"Importación completada: {added} nuevos añadidos, {updated} actualizados."
-            if invalid_rows > 0:
-                msg += f" ({invalid_rows} filas omitidas por formato inválido)."
-            return added, updated, msg
-        except Exception as e:
-            return 0, 0, f"Error al procesar el archivo CSV: {e}"
-

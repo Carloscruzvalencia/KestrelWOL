@@ -69,6 +69,7 @@ class ZoneToolbarView(ctk.CTkFrame):
         self._zone_counts: Dict[str, int] = {"Todos": 0}
         self._network_visible = False
         self._tray_on_close = minimize_to_tray_enabled
+        self._kiosk_mode = False
         self._active_status_filter = "Todos"
         self._status_buttons: Dict[str, ctk.CTkButton] = {}
         self._nic_label_to_ip: Dict[str, Optional[str]] = {"Auto (Física)": None}
@@ -230,12 +231,27 @@ class ZoneToolbarView(ctk.CTkFrame):
 
     def focus_search(self) -> None:
         """Enfoca la barra de búsqueda y selecciona el texto actual (Ctrl+F)."""
+        if self._kiosk_mode:
+            return
         if hasattr(self, "entry_search"):
             self.entry_search.focus_set()
             try:
                 self.entry_search.select_range(0, tk.END)
             except Exception:
                 pass
+
+    def set_kiosk_mode(self, enabled: bool) -> None:
+        """Oculta controles de búsqueda/NIC/orden/red/bandeja en Modo Kiosco."""
+        self._kiosk_mode = bool(enabled)
+        if self._kiosk_mode:
+            self._network_visible = False
+            if hasattr(self, "filter_row") and self.filter_row.winfo_ismapped():
+                self.filter_row.pack_forget()
+        else:
+            if hasattr(self, "filter_row") and not self.filter_row.winfo_ismapped():
+                self.filter_row.pack(fill=tk.X, pady=(6, 0))
+        zones = ["Todos"] + sorted([k for k in self._zone_counts if k != "Todos"], key=lambda s: s.lower())
+        self.render_zones(zones, self._zone_counts, self._active_zone)
 
     def set_sort_mode(self, mode: str) -> None:
         if hasattr(self, "opt_sort") and mode in ("Manual", "Nombre", "IP", "Estado"):
@@ -262,6 +278,8 @@ class ZoneToolbarView(ctk.CTkFrame):
             self.on_status_filter_changed(status_name)
 
     def _handle_sort_changed(self, value: str) -> None:
+        if self._kiosk_mode:
+            return
         if self.on_sort_changed:
             self.on_sort_changed(value)
 
@@ -299,6 +317,8 @@ class ZoneToolbarView(ctk.CTkFrame):
             self.opt_nic.set(self._nic_ip_to_label.get(selected_ip, "Auto (Física)"))
 
     def _handle_nic_changed(self, label: str) -> None:
+        if self._kiosk_mode:
+            return
         selected_ip = self._nic_label_to_ip.get(label)
         self._selected_interface_ip = selected_ip
         if self.on_interface_changed:
@@ -379,51 +399,54 @@ class ZoneToolbarView(ctk.CTkFrame):
             command=lambda: self.on_wake_zone(self._active_zone) if self.on_wake_zone else None
         ).pack(side=tk.RIGHT)
 
-        # Botón Mostrar/Ocultar Red (IP y MAC) Globalmente
-        toggle_label = "Ocultar Red" if self._network_visible else "Ver Red"
-        toggle_icon = "eye_off" if self._network_visible else "eye"
-        self.btn_toggle_network = ctk.CTkButton(
-            self.right_box,
-            text=toggle_label,
-            image=get_icon(toggle_icon, TEXT_SECONDARY, 14),
-            compound="left",
-            font=FONTS["caption_bold"],
-            fg_color=BG_BTN_SECONDARY,
-            hover_color=HOVER_SECONDARY,
-            border_width=1,
-            border_color=BG_BORDER_BUTTON,
-            text_color=TEXT_SECONDARY,
-            width=0,
-            height=28,
-            corner_radius=UI_RADIUS,
-            command=self._handle_toggle_network
-        )
-        self.btn_toggle_network.pack(side=tk.RIGHT, padx=(0, 8))
+        # Botón Mostrar/Ocultar Red (IP y MAC) Globalmente (oculto en Modo Kiosco)
+        if not self._kiosk_mode:
+            toggle_label = "Ocultar Red" if self._network_visible else "Ver Red"
+            toggle_icon = "eye_off" if self._network_visible else "eye"
+            self.btn_toggle_network = ctk.CTkButton(
+                self.right_box,
+                text=toggle_label,
+                image=get_icon(toggle_icon, TEXT_SECONDARY, 14),
+                compound="left",
+                font=FONTS["caption_bold"],
+                fg_color=BG_BTN_SECONDARY,
+                hover_color=HOVER_SECONDARY,
+                border_width=1,
+                border_color=BG_BORDER_BUTTON,
+                text_color=TEXT_SECONDARY,
+                width=0,
+                height=28,
+                corner_radius=UI_RADIUS,
+                command=self._handle_toggle_network
+            )
+            self.btn_toggle_network.pack(side=tk.RIGHT, padx=(0, 8))
 
-        # Botón Toggle: Minimizar a bandeja al cerrar ('X')
-        tray_label = "Bandeja al cerrar: ON" if self._tray_on_close else "Bandeja al cerrar: OFF"
-        tray_dot = ACCENT_EMERALD if self._tray_on_close else TEXT_DISABLED
-        tray_border = "#1D4D3D" if self._tray_on_close else BG_BORDER_BUTTON
-        tray_text = ACCENT_EMERALD if self._tray_on_close else TEXT_MUTED
-        self.btn_toggle_tray = ctk.CTkButton(
-            self.right_box,
-            text=tray_label,
-            image=get_status_dot(tray_dot, 6),
-            compound="left",
-            font=FONTS["caption_bold"],
-            fg_color=BG_BTN_SECONDARY,
-            hover_color=HOVER_SECONDARY,
-            border_width=1,
-            border_color=tray_border,
-            text_color=tray_text,
-            width=0,
-            height=28,
-            corner_radius=UI_RADIUS,
-            command=self._handle_toggle_tray
-        )
-        self.btn_toggle_tray.pack(side=tk.RIGHT, padx=(0, 8))
+            # Botón Toggle: Minimizar a bandeja al cerrar ('X')
+            tray_label = "Bandeja al cerrar: ON" if self._tray_on_close else "Bandeja al cerrar: OFF"
+            tray_dot = ACCENT_EMERALD if self._tray_on_close else TEXT_DISABLED
+            tray_border = "#1D4D3D" if self._tray_on_close else BG_BORDER_BUTTON
+            tray_text = ACCENT_EMERALD if self._tray_on_close else TEXT_MUTED
+            self.btn_toggle_tray = ctk.CTkButton(
+                self.right_box,
+                text=tray_label,
+                image=get_status_dot(tray_dot, 6),
+                compound="left",
+                font=FONTS["caption_bold"],
+                fg_color=BG_BTN_SECONDARY,
+                hover_color=HOVER_SECONDARY,
+                border_width=1,
+                border_color=tray_border,
+                text_color=tray_text,
+                width=0,
+                height=28,
+                corner_radius=UI_RADIUS,
+                command=self._handle_toggle_tray
+            )
+            self.btn_toggle_tray.pack(side=tk.RIGHT, padx=(0, 8))
 
     def _handle_toggle_tray(self) -> None:
+        if self._kiosk_mode:
+            return
         if self.on_toggle_tray:
             new_state = bool(self.on_toggle_tray())
             self._tray_on_close = new_state
@@ -436,6 +459,8 @@ class ZoneToolbarView(ctk.CTkFrame):
                 )
 
     def _handle_toggle_network(self) -> None:
+        if self._kiosk_mode:
+            return
         if self.on_toggle_network:
             new_state = self.on_toggle_network()
             self._network_visible = bool(new_state)

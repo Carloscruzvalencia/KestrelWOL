@@ -3,7 +3,9 @@ Servicio de Monitorización de Estado de Equipos (services/monitor_service.py)
 KestrelWOL - Arquitectura Offline-First
 """
 
+from datetime import datetime
 import threading
+import time
 from typing import Any, Callable, Dict, List, Optional
 
 from core.config import (
@@ -14,6 +16,7 @@ from core.config import (
 )
 from services.audit_service import AuditService
 from services.system_service import SystemService
+from services.wol_diagnostic_service import WolDiagnosticService
 
 
 class MonitorService:
@@ -27,8 +30,14 @@ class MonitorService:
         self,
         on_status_change: Optional[Callable[[Dict[str, Any], str], None]] = None,
         audit_service: Optional[AuditService] = None,
+        on_mac_mismatch: Optional[Callable[[Dict[str, Any], str], None]] = None,
+        on_wol_health: Optional[Callable[[Dict[str, Any], Dict[str, Any]], None]] = None,
+        on_watchdog_wake: Optional[Callable[[Dict[str, Any], int, int], None]] = None,
     ):
         self._on_status_change = on_status_change
+        self._on_mac_mismatch = on_mac_mismatch
+        self._on_wol_health = on_wol_health
+        self._on_watchdog_wake = on_watchdog_wake
         self._audit = audit_service or AuditService()
         self._machines: List[Dict[str, Any]] = []
         self._lock = threading.Lock()
@@ -38,6 +47,84 @@ class MonitorService:
         self._active_transitions: Dict[str, int] = {}
         self._sticky_failures: Dict[str, str] = {}
         self._transition_seq: int = 0
+        # Estado del Watchdog inteligente y caché de salud WoL
+        self._watchdog_attempts: Dict[str, int] = {}
+        self._watchdog_last_try: Dict[str, float] = {}
+        self._watchdog_exhausted: set = set()
+        self._wol_health_last_check: Dict[str, float] = {}
+
+    @staticmethod
+    def is_in_quiet_window(
+        start_hhmm: Optional[str],
+        end_hhmm: Optional[str],
+        now: Optional[datetime] = None,
+    ) -> bool:
+        """Devuelve True si `now` está dentro del horario de cierre configurado (soporta cruces de medianoche)."""
+        if not start_hhmm or not end_hhmm:
+            return False
+        try:
+            sh, sm = (int(x) for x in start_hhmm.strip().split(":"))
+            eh, em = (int(x) for x in end_hhmm.strip().split(":"))
+            cur = now or datetime.now()
+            cur_min = cur.hour * 60 + cur.minute
+            start_min = sh * 60 + sm
+            end_min = eh * 60 + em
+            if start_min == end_min:
+                return False
+            if start_min < end_min:
+                return start_min <= cur_min < end_min
+            return cur_min >= start_min or cur_min < end_min
+        except Exception:
+            return False
+
+    def _evaluate_watchdog(self, key: str, machine: Dict[str, Any], status: str) -> None:
+        """Reenvía hasta N Magic Packets si un equipo crítico con watchdog cae fuera de su horario de cierre."""
+        if not machine.get("watchdog_enabled") or not self._on_watchdog_wake:
+            return
+        if status == "online":
+            self._watchdog_attempts.pop(key, None)
+            self._watchdog_last_try.pop(key, None)
+            self._watchdog_exhausted.discard(key)
+            return
+        if status != "offline":
+            return
+        if self.is_in_quiet_window(machine.get("watchdog_quiet_start"), machine.get("watchdog_quiet_end")):
+            return
+
+        max_retries = max(1, min(int(machine.get("watchdog_max_retries") or 3), 10))
+        cooldown = max(10.0, float(machine.get("watchdog_cooldown_sec") or 60.0))
+        now_ts = time.monotonic()
+        attempts = self._watchdog_attempts.get(key, 0)
+        last_ts = self._watchdog_last_try.get(key, 0.0)
+
+        if attempts >= max_retries:
+            if key not in self._watchdog_exhausted:
+                self._watchdog_exhausted.add(key)
+                self._audit.log(
+                    "WATCHDOG_EXHAUSTED",
+                    target_name=machine.get("name", "N/A"),
+                    ip=machine.get("ip") or "N/A",
+                    mac=machine.get("mac") or "N/A",
+                    status="FAILURE",
+                    details=f"Watchdog agotado tras {max_retries} intentos sin recuperar estado ONLINE",
+                )
+            return
+
+        if attempts > 0 and (now_ts - last_ts) < cooldown:
+            return
+
+        next_attempt = attempts + 1
+        self._watchdog_attempts[key] = next_attempt
+        self._watchdog_last_try[key] = now_ts
+        self._audit.log(
+            "WATCHDOG_WAKE",
+            target_name=machine.get("name", "N/A"),
+            ip=machine.get("ip") or "N/A",
+            mac=machine.get("mac") or "N/A",
+            status="WARNING",
+            details=f"Caída inesperada detectada; intento automático {next_attempt}/{max_retries}",
+        )
+        self._on_watchdog_wake(machine, next_attempt, max_retries)
 
     @staticmethod
     def _machine_key(machine: Dict[str, Any]) -> str:
@@ -53,6 +140,11 @@ class MonitorService:
     def set_callback(self, callback: Callable[[Dict[str, Any], str], None]) -> None:
         """Asigna o actualiza el callback que recibirá las actualizaciones de estado."""
         self._on_status_change = callback
+
+    def set_watchdog_callback(self, callback: Optional[Callable[[Dict[str, Any], int, int], None]]) -> None:
+        """Activa o delega dinámicamente el Watchdog (None cuando --daemon está activo)."""
+        with self._lock:
+            self._on_watchdog_wake = callback
 
     def start(self) -> None:
         """Inicia el ciclo de monitorización en un hilo secundario daemon."""
@@ -205,6 +297,27 @@ class MonitorService:
 
                 if self._on_status_change:
                     self._on_status_change(machine, status)
+
+                # Detección de cambio de MAC en ARP (ej. cambio de placa base o adaptador USB-Ethernet)
+                if status == "online" and ip and mac and self._on_mac_mismatch:
+                    detected_mac = SystemService.get_arp_mac_for_ip(ip)
+                    stored_norm = mac.strip().replace("-", ":").upper()
+                    if detected_mac and detected_mac != stored_norm:
+                        self._on_mac_mismatch(machine, detected_mac)
+                    elif detected_mac and detected_mac == stored_norm:
+                        self._on_mac_mismatch(machine, "")
+
+                # Verificador de Salud WoL pre-apagado (throttled cada 120s cuando está ONLINE)
+                if status == "online" and ip and self._on_wol_health and machine.get("wol_health_check", True):
+                    now_ts = time.monotonic()
+                    if (now_ts - self._wol_health_last_check.get(key, 0.0)) >= 120.0:
+                        self._wol_health_last_check[key] = now_ts
+                        health = WolDiagnosticService.check_remote_wol_health(machine, timeout=3.5)
+                        if health.get("status") in ("ready", "blocked"):
+                            self._on_wol_health(machine, health)
+
+                # Watchdog inteligente (despertar automático ante caída inesperada)
+                self._evaluate_watchdog(key, machine, status)
 
                 # Pausa interrumpible de 300 ms entre cada puesto para evitar picos de CPU
                 if self._stop_event.wait(timeout=MONITOR_ITEM_SLEEP_SECONDS):

@@ -12,7 +12,7 @@ from pathlib import Path
 import re
 import threading
 from typing import Any, Dict, List, Optional
-from core.config import AUDIT_LOG_FILE, AUDIT_LOG_MAX_BYTES, AUDIT_LOG_BACKUP_COUNT
+from core.config import AUDIT_LOG_FILE, AUDIT_LOG_MAX_BYTES, AUDIT_LOG_BACKUP_COUNT, DATA_DIR
 from services.system_service import SystemService
 
 INTEGRITY_LINE_REGEX = re.compile(r"^(?P<msg>.+) \[INTEGRITY: (?P<sig>[0-9a-fA-F]{16})\]$")
@@ -122,12 +122,14 @@ class AuditService:
             msg += f" [INFO: {details}]"
 
         with self._lock:
-            # Hash chaining anti-manipulación: cada línea vincula criptográficamente la anterior
-            payload = f"{self._last_hash}|{msg}".encode("utf-8")
-            line_hash = hashlib.sha256(payload).hexdigest()[:16]
-            self._last_hash = line_hash
-            msg_with_sig = f"{msg} [INTEGRITY: {line_hash}]"
-            self._logger.info(msg_with_sig)
+            with SystemService.interprocess_file_lock(DATA_DIR / "audit.lock"):
+                # Re-sincronizar último hash entre procesos (GUI <-> --daemon) antes de firmar
+                self._resume_chain_from_file(AUDIT_LOG_FILE)
+                payload = f"{self._last_hash}|{msg}".encode("utf-8")
+                line_hash = hashlib.sha256(payload).hexdigest()[:16]
+                self._last_hash = line_hash
+                msg_with_sig = f"{msg} [INTEGRITY: {line_hash}]"
+                self._logger.info(msg_with_sig)
 
     def read_last_entries(self, max_lines: int = 200) -> List[str]:
         """Lee de forma segura las últimas líneas de audit.log para visualización en GUI."""

@@ -13,6 +13,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 from core.config import STAGGERED_WAKE_DELAY_SECONDS
 from services.audit_service import AuditService
 from services.system_service import SystemService
+from services import wake_dependency_graph as _dep_graph
 
 IP_REGEX = re.compile(
     r"^(?:(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\.){3}(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)$"
@@ -37,6 +38,11 @@ class WolService:
     ):
         self.audit = audit_service or AuditService()
         self.default_interface_ip: Optional[str] = self._normalize_interface(default_interface_ip)
+        self._stop_event = threading.Event()
+
+    def stop(self) -> None:
+        """Cancela inmediatamente esperas de dependencia o envíos escalonados pendientes."""
+        self._stop_event.set()
 
     @staticmethod
     def _normalize_interface(interface_ip: Optional[str]) -> Optional[str]:
@@ -120,6 +126,60 @@ class WolService:
             return False
 
     @staticmethod
+    def validate_broadcast_target(target: Optional[str]) -> bool:
+        """Valida una IP de broadcast remoto (ej. 192.168.2.255) o un host DDNS/público."""
+        if not target or not str(target).strip():
+            return True
+        clean = str(target).strip()
+        if IP_REGEX.match(clean):
+            return True
+        return bool(re.match(r"^(?=.{1,253}$)(?!-)[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)+$", clean))
+
+    @staticmethod
+    def resolve_broadcast_target(target: Optional[str]) -> Optional[str]:
+        """Devuelve la IPv4 directamente o resuelve un dominio DDNS a IPv4."""
+        if not target or not str(target).strip():
+            return None
+        clean = str(target).strip()
+        if IP_REGEX.match(clean):
+            return clean
+        try:
+            infos = socket.getaddrinfo(clean, None, socket.AF_INET, socket.SOCK_DGRAM)
+            if infos:
+                return str(infos[0][4][0])
+        except Exception:
+            return None
+        return None
+
+    @staticmethod
+    def detect_dependency_cycle(machines: List[Dict[str, Any]]) -> Optional[List[str]]:
+        return _dep_graph.detect_dependency_cycle(machines)
+
+    @staticmethod
+    def cascade_rename_dependency(machines: List[Dict[str, Any]], old_name: str, new_name: str) -> int:
+        return _dep_graph.cascade_rename_dependency(machines, old_name, new_name)
+
+    @staticmethod
+    def sort_targets_by_dependency(targets: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+        return _dep_graph.sort_targets_by_dependency(targets)
+
+    @staticmethod
+    def wait_for_dependency(
+        dep_machine: Dict[str, Any],
+        port: int = 445,
+        timeout_seconds: float = 90.0,
+        poll_seconds: float = 1.5,
+        stop_event: Optional[threading.Event] = None,
+    ) -> bool:
+        return _dep_graph.wait_for_dependency(
+            dep_machine,
+            port=port,
+            timeout_seconds=timeout_seconds,
+            poll_seconds=poll_seconds,
+            stop_event=stop_event,
+        )
+
+    @staticmethod
     def create_magic_packet(mac_address: str) -> bytes:
         """Construye los 102 bytes del payload Magic Packet (6x0xFF + 16xMAC)."""
         clean_mac = re.sub(r"[^0-9a-fA-F]", "", mac_address)
@@ -135,6 +195,8 @@ class WolService:
         host_name: str = "N/A",
         subnet_mask: Optional[str] = None,
         interface_ip: Optional[str] = None,
+        broadcast_target: Optional[str] = None,
+        wol_port: Optional[int] = None,
     ) -> Tuple[bool, str]:
         """
         Emite un Magic Packet UDP robusto usando broadcast dirigido calculado
@@ -187,6 +249,31 @@ class WolService:
             )
             return False, "Máscara de subred o prefijo CIDR no válido."
 
+        if broadcast_target and not self.validate_broadcast_target(broadcast_target):
+            self.audit.log(
+                "WOL_VALIDATION_ERROR",
+                target_name=host_name,
+                ip=ip or "N/A",
+                mac=mac,
+                status="ERROR",
+                details=f"Destino de broadcast/DDNS inválido: {broadcast_target}"
+            )
+            return False, "Destino de broadcast remoto / DDNS no válido."
+
+        resolved_remote_target: Optional[str] = None
+        if broadcast_target and str(broadcast_target).strip():
+            resolved_remote_target = self.resolve_broadcast_target(broadcast_target)
+            if not resolved_remote_target:
+                self.audit.log(
+                    "WOL_VALIDATION_ERROR",
+                    target_name=host_name,
+                    ip=ip or "N/A",
+                    mac=mac,
+                    status="ERROR",
+                    details=f"No se pudo resolver el dominio DDNS/remoto: {broadcast_target}"
+                )
+                return False, f"No se pudo resolver '{broadcast_target}' a una dirección IPv4."
+
         try:
             packet = self.create_magic_packet(mac)
         except Exception as e:
@@ -204,7 +291,10 @@ class WolService:
                 subnet_mask=subnet_mask
             )
 
-        targets = list(directed_broadcasts)
+        targets = []
+        if resolved_remote_target:
+            targets.append(resolved_remote_target)
+        targets.extend(directed_broadcasts)
         if ip:
             targets.append(ip.strip())
         targets.append("255.255.255.255")
@@ -212,7 +302,10 @@ class WolService:
         # Preservar orden eliminando duplicados
         unique_targets = list(dict.fromkeys(targets))
 
-        ports = [9, 7]
+        if wol_port and isinstance(wol_port, int) and 1 <= wol_port <= 65535:
+            ports = [wol_port]
+        else:
+            ports = [9, 7]
         success_count = 0
 
         for target in unique_targets:
@@ -222,7 +315,9 @@ class WolService:
                     sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
                     sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
                     sock.settimeout(1.0)
-                    if bind_ip:
+                    # Para destinos VPN/remotos no forzamos bind LAN salvo interfaz fijada explícitamente
+                    should_bind = bool(bind_ip) and (is_pinned or target != resolved_remote_target)
+                    if should_bind:
                         try:
                             sock.bind((bind_ip, 0))
                         except OSError:
@@ -240,13 +335,14 @@ class WolService:
                             pass
 
         if success_count > 0:
+            remote_info = f"; remote={broadcast_target}->{resolved_remote_target}" if resolved_remote_target else ""
             self.audit.log(
                 "WAKE_ROBUST",
                 target_name=host_name,
                 ip=ip or "N/A",
                 mac=mac,
                 status="SUCCESS",
-                details=f"Emitido datagrama UDP ({success_count} sockets; nic={bind_ip or 'OS-default'}; broadcasts={directed_broadcasts})"
+                details=f"Emitido datagrama UDP ({success_count} sockets; nic={bind_ip or 'OS-default'}; broadcasts={directed_broadcasts}{remote_info})"
             )
             return True, f"Paquete enviado exitosamente a {host_name} ({mac})."
         else:
@@ -270,20 +366,78 @@ class WolService:
             host_name=machine.get("name", "N/A"),
             subnet_mask=machine.get("subnet_mask"),
             interface_ip=machine.get("interface_ip"),
+            broadcast_target=machine.get("broadcast_target"),
+            wol_port=machine.get("wol_port"),
         )
+
+    def _find_dependency_machine(
+        self,
+        machine: Dict[str, Any],
+        pool: List[Dict[str, Any]],
+    ) -> Optional[Dict[str, Any]]:
+        return _dep_graph.find_dependency_machine(machine, pool)
+
+    def _wait_if_needed(
+        self,
+        machine: Dict[str, Any],
+        pool: List[Dict[str, Any]],
+        ready_keys: set,
+        stop_event: Optional[threading.Event] = None,
+    ) -> None:
+        dep = self._find_dependency_machine(machine, pool)
+        if not dep:
+            return
+        dep_port = int(machine.get("depends_port") if machine.get("depends_port") is not None else 445)
+        dep_timeout = float(machine.get("depends_timeout") if machine.get("depends_timeout") is not None else 90.0)
+        cache_key = (dep.get("ip") or dep.get("name"), dep_port)
+        if cache_key in ready_keys:
+            return
+
+        self.audit.log(
+            "WAKE_DEPENDENCY_WAIT",
+            target_name=machine.get("name", "N/A"),
+            ip=dep.get("ip") or "N/A",
+            mac=dep.get("mac") or "N/A",
+            status="IN_PROGRESS",
+            details=f"Esperando a '{dep.get('name')}' en puerto TCP {dep_port} (máx. {int(dep_timeout)}s)",
+        )
+        ok = self.wait_for_dependency(dep, port=dep_port, timeout_seconds=dep_timeout, stop_event=stop_event)
+        if ok:
+            ready_keys.add(cache_key)
+            self.audit.log(
+                "WAKE_DEPENDENCY_READY",
+                target_name=machine.get("name", "N/A"),
+                ip=dep.get("ip") or "N/A",
+                mac=dep.get("mac") or "N/A",
+                status="SUCCESS",
+                details=f"Dependencia '{dep.get('name')}' lista en puerto {dep_port}",
+            )
+        else:
+            self.audit.log(
+                "WAKE_DEPENDENCY_TIMEOUT",
+                target_name=machine.get("name", "N/A"),
+                ip=dep.get("ip") or "N/A",
+                mac=dep.get("mac") or "N/A",
+                status="WARNING",
+                details=f"Tiempo agotado ({int(dep_timeout)}s) esperando a '{dep.get('name')}' puerto {dep_port}; continuando arranque",
+            )
 
     def wake_staggered_async(
         self,
         targets: List[Dict[str, Any]],
         on_progress: Optional[Callable[[int, int, Dict[str, Any]], None]] = None,
-        on_complete: Optional[Callable[[int, int], None]] = None
+        on_complete: Optional[Callable[[int, int], None]] = None,
+        all_machines: Optional[List[Dict[str, Any]]] = None,
     ) -> None:
         """
         Ejecuta un encendido escalonado en un hilo desacoplado en segundo plano.
-        Aplica un retardo obligatorio de 250 ms entre paquetes UDP (REBT / UNE-EN 62040).
+        Respeta dependencias de arranque (`depends_on` + `depends_port`) y retardo 250 ms anti-inrush.
         """
         def worker():
-            total = len(targets)
+            ordered = self.sort_targets_by_dependency(targets)
+            pool = list(all_machines) if all_machines else ordered
+            ready_keys: set = set()
+            total = len(ordered)
             sent = 0
 
             self.audit.log(
@@ -292,20 +446,20 @@ class WolService:
                 details=f"Iniciando encendido escalonado de {total} puestos"
             )
 
-            for idx, m in enumerate(targets):
-                self.send_packet(
-                    mac=m.get("mac", ""),
-                    ip=m.get("ip"),
-                    host_name=m.get("name", "N/A"),
-                    subnet_mask=m.get("subnet_mask"),
-                    interface_ip=m.get("interface_ip"),
-                )
+            for idx, m in enumerate(ordered):
+                if self._stop_event.is_set():
+                    break
+                self._wait_if_needed(m, pool, ready_keys, stop_event=self._stop_event)
+                if self._stop_event.is_set():
+                    break
+                self.wake_single(m)
                 sent += 1
                 if on_progress:
                     on_progress(sent, total, m)
 
                 if idx < total - 1:
-                    time.sleep(STAGGERED_WAKE_DELAY_SECONDS)
+                    if self._stop_event.wait(timeout=STAGGERED_WAKE_DELAY_SECONDS):
+                        break
 
             self.audit.log(
                 "MASS_WAKE_COMPLETED",
@@ -321,24 +475,22 @@ class WolService:
     def wake_all_sync(
         self,
         targets: List[Dict[str, Any]],
-        staggered_delay: float = STAGGERED_WAKE_DELAY_SECONDS
+        staggered_delay: float = STAGGERED_WAKE_DELAY_SECONDS,
+        all_machines: Optional[List[Dict[str, Any]]] = None,
     ) -> int:
         """
-        Ejecuta un encendido escalonado de forma síncrona (ideal para scripts CLI o automatizaciones).
-        Aplica retardo anti-inrush entre envíos.
-        Retorna la cantidad de paquetes enviados.
+        Ejecuta un encendido escalonado de forma síncrona respetando dependencias de arranque
+        y retardo anti-inrush entre envíos.
         """
+        ordered = self.sort_targets_by_dependency(targets)
+        pool = list(all_machines) if all_machines else ordered
+        ready_keys: set = set()
         sent = 0
-        total = len(targets)
+        total = len(ordered)
 
-        for idx, m in enumerate(targets):
-            self.send_packet(
-                mac=m.get("mac", ""),
-                ip=m.get("ip"),
-                host_name=m.get("name", "N/A"),
-                subnet_mask=m.get("subnet_mask"),
-                interface_ip=m.get("interface_ip"),
-            )
+        for idx, m in enumerate(ordered):
+            self._wait_if_needed(m, pool, ready_keys)
+            self.wake_single(m)
             sent += 1
             if idx < total - 1 and staggered_delay > 0:
                 time.sleep(staggered_delay)

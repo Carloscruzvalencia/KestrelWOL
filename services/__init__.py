@@ -12,6 +12,8 @@ from .scanner_service import ScannerService
 from .monitor_service import MonitorService
 from .scheduler_service import SchedulerService
 from .tray_service import TrayService
+from .wol_diagnostic_service import WolDiagnosticService
+from .wol_sniffer_service import WolSnifferService
 
 __all__ = [
     "AuditService",
@@ -23,4 +25,6 @@ __all__ = [
     "MonitorService",
     "SchedulerService",
     "TrayService",
+    "WolDiagnosticService",
+    "WolSnifferService",
 ]

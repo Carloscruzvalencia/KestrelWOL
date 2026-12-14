@@ -201,13 +201,13 @@ class RemoteControlModal(ctk.CTkToplevel):
 
         ctk.CTkLabel(
             power_card,
-            text="CONTROL DE ENERGÍA REMOTO (APAGADO / REINICIO)",
+            text="CONTROL DE ENERGÍA REMOTO (APAGADO / REINICIO / SUSPENSIÓN / HIBERNACIÓN)",
             font=FONTS["micro"],
             text_color=TEXT_DISABLED
         ).pack(anchor="w", padx=14, pady=(10, 6))
 
         power_btn_box = ctk.CTkFrame(power_card, fg_color="transparent")
-        power_btn_box.pack(fill=tk.X, padx=14, pady=(0, 12))
+        power_btn_box.pack(fill=tk.X, padx=14, pady=(0, 8))
 
         ctk.CTkButton(
             power_btn_box,
@@ -239,6 +239,41 @@ class RemoteControlModal(ctk.CTkToplevel):
             height=32,
             corner_radius=UI_RADIUS,
             command=lambda: self._confirm_power_action("reboot")
+        ).pack(side=tk.LEFT, expand=True, fill=tk.X, padx=(6, 0))
+
+        sleep_btn_box = ctk.CTkFrame(power_card, fg_color="transparent")
+        sleep_btn_box.pack(fill=tk.X, padx=14, pady=(0, 12))
+
+        ctk.CTkButton(
+            sleep_btn_box,
+            text="Suspender (Sleep)",
+            image=get_icon("clock", TEXT_SECONDARY, 14),
+            compound="left",
+            font=FONTS["body_bold"],
+            fg_color=BG_BTN_SECONDARY,
+            hover_color=HOVER_SECONDARY,
+            border_width=1,
+            border_color=BG_BORDER_BUTTON,
+            text_color=TEXT_SECONDARY,
+            height=32,
+            corner_radius=UI_RADIUS,
+            command=lambda: self._confirm_power_action("suspend")
+        ).pack(side=tk.LEFT, expand=True, fill=tk.X, padx=(0, 6))
+
+        ctk.CTkButton(
+            sleep_btn_box,
+            text="Hibernar",
+            image=get_icon("power_off", TEXT_SECONDARY, 14),
+            compound="left",
+            font=FONTS["body_bold"],
+            fg_color=BG_BTN_SECONDARY,
+            hover_color=HOVER_SECONDARY,
+            border_width=1,
+            border_color=BG_BORDER_BUTTON,
+            text_color=TEXT_SECONDARY,
+            height=32,
+            corner_radius=UI_RADIUS,
+            command=lambda: self._confirm_power_action("hibernate")
         ).pack(side=tk.LEFT, expand=True, fill=tk.X, padx=(6, 0))
 
     def _start_service_scan(self) -> None:
@@ -299,7 +334,13 @@ class RemoteControlModal(ctk.CTkToplevel):
     def _confirm_power_action(self, action: str) -> None:
         name = self.machine.get("name", "el equipo")
         ip = self.machine.get("ip")
-        act_title = "Reinicio" if action == "reboot" else "Apagado"
+        titles = {
+            "shutdown": "Apagado",
+            "reboot": "Reinicio",
+            "suspend": "Suspensión",
+            "hibernate": "Hibernación",
+        }
+        act_title = titles.get(action, "Apagado")
         method = self.machine.get("shutdown_method", "rpc")
         confirm = messagebox.askyesno(
             f"Confirmar {act_title} Remoto",

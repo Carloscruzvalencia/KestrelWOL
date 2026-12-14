@@ -16,6 +16,8 @@ import threading
 import zlib
 from typing import Dict, Optional
 
+from core.config import resolve_resource_path
+
 
 class OuiService:
     """Resolución instantánea y 100% offline de fabricante por prefijo MAC (OUI)."""
@@ -27,12 +29,9 @@ class OuiService:
 
     @classmethod
     def _resolve_db_path(cls) -> Path:
-        if getattr(sys, "frozen", False):
-            meipass = getattr(sys, "_MEIPASS", None)
-            if meipass:
-                candidate = Path(meipass) / "services" / "oui_db.zlib"
-                if candidate.exists():
-                    return candidate
+        resolved = resolve_resource_path("services/oui_db.zlib")
+        if resolved.exists():
+            return resolved
         return Path(__file__).resolve().parent / "oui_db.zlib"
 
     @classmethod

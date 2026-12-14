@@ -18,9 +18,27 @@ if getattr(sys, "frozen", False):
     BASE_DIR: Path = Path(sys.executable).resolve().parent
 else:
     BASE_DIR: Path = Path(os.path.dirname(os.path.abspath(__file__))).parent.resolve()
-DATA_DIR: Path = BASE_DIR / "data"
-DOCS_DIR: Path = BASE_DIR / "docs"
-EXAMPLES_DIR: Path = BASE_DIR / "examples"
+
+
+def resolve_resource_path(relative_path: str) -> Path:
+    """
+    Resuelve recursos empaquetados (iconos, OUI DB, plantillas) de forma segura
+    tanto desde código fuente como bajo sys._MEIPASS en PyInstaller.
+    """
+    if getattr(sys, "frozen", False):
+        meipass = getattr(sys, "_MEIPASS", None)
+        if meipass:
+            candidate = Path(meipass) / relative_path
+            if candidate.exists():
+                return candidate
+    return BASE_DIR / relative_path
+
+
+_env_data_dir = os.environ.get("KESTRELWOL_DATA_DIR", "").strip()
+DATA_DIR: Path = Path(_env_data_dir).resolve() if _env_data_dir else (BASE_DIR / "data")
+ASSETS_DIR: Path = resolve_resource_path("assets")
+DOCS_DIR: Path = resolve_resource_path("docs")
+EXAMPLES_DIR: Path = resolve_resource_path("docs/examples")
 
 try:
     DATA_DIR.mkdir(parents=True, exist_ok=True)
@@ -40,13 +58,14 @@ MACHINES_FILE: Path = DATA_DIR / "machines.json"
 IGNORED_FILE: Path = DATA_DIR / "ignored.json"
 TERMS_FILE: Path = DATA_DIR / "terms_accepted.json"
 SAFETY_PREFS_FILE: Path = DATA_DIR / "safety_prefs.json"
+KIOSK_PREFS_FILE: Path = DATA_DIR / "kiosk_prefs.json"
 AUDIT_LOG_FILE: Path = DATA_DIR / "audit.log"
 
 # ==============================================================================
 # 2. IDENTIDAD Y CONTROL DE INSTANCIA ÚNICA
 # ==============================================================================
 APP_TITLE: str = "KestrelWOL"
-APP_VERSION: str = "1.0.0"
+APP_VERSION: str = "1.1.0"
 APP_SUBTITLE: str = "Panel de encendido remoto y telemetría de red"
 
 SINGLE_INSTANCE_HOST: str = "127.0.0.1"
@@ -54,6 +73,9 @@ SINGLE_INSTANCE_PORT: int = 47830
 SINGLE_INSTANCE_RESTORE_MSG: bytes = b"RESTORE"
 SINGLE_INSTANCE_MUTEX_NAME: str = "Local\\KestrelWOL_SingleInstance_Mutex"
 SINGLE_INSTANCE_PORT_FILE: Path = DATA_DIR / "instance.port"
+DAEMON_MUTEX_NAME: str = "Local\\KestrelWOL_Daemon_Mutex"
+DAEMON_LOCK_FILE: Path = DATA_DIR / "daemon.lock"
+ENGINE_LOCK_FILE: Path = DATA_DIR / "engine.lock"
 
 # ==============================================================================
 # 3. DIRECTIVAS DE SEGURIDAD, ELÉCTRICAS Y CIBERSEGURIDAD
@@ -214,11 +236,13 @@ MODAL_SIZES: Dict[str, Tuple[int, int]] = {
     "legal_terms": (740, 640),
     "safety_confirm": (680, 440),
     "audit_viewer": (800, 500),
-    "device_edit": (560, 680),
+    "device_edit": (580, 740),
     "schedule": (540, 600),
     "scanner": (880, 560),
     "ignored_manager": (380, 460),
-    "remote_control": (600, 560),
+    "remote_control": (600, 620),
+    "wol_diagnostic": (840, 640),
+    "wol_sniffer": (760, 520),
 }
 
 # ==============================================================================

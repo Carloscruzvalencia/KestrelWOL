@@ -37,6 +37,7 @@ class DeviceGridView(ctk.CTkScrollableFrame):
         on_power_action: Optional[Callable[[Dict[str, Any], str], None]] = None,
         on_move_card: Optional[Callable[[Dict[str, Any], int], None]] = None,
         on_reorder_drop: Optional[Callable[[Dict[str, Any], Dict[str, Any]], None]] = None,
+        on_update_mac: Optional[Callable[[Dict[str, Any], str], None]] = None,
         **kwargs
     ):
         super().__init__(
@@ -57,12 +58,14 @@ class DeviceGridView(ctk.CTkScrollableFrame):
         self.on_power_action = on_power_action
         self.on_move_card = on_move_card
         self.on_reorder_drop = on_reorder_drop
+        self.on_update_mac = on_update_mac
 
         self._cards: List[DeviceCardComponent] = []
         self._current_cols = 2
         self._last_devices: List[Dict[str, Any]] = []
         self._last_status_map: Dict[str, str] = {}
         self._show_network_info = False
+        self._kiosk_mode = False
         self._resize_job: Optional[str] = None
 
         # En CTkScrollableFrame, enlazar al contenedor padre para leer el ancho real de ventana
@@ -126,7 +129,9 @@ class DeviceGridView(ctk.CTkScrollableFrame):
                 on_power_action=self.on_power_action,
                 on_move_card=self.on_move_card,
                 on_reorder_drop=self.on_reorder_drop,
-                show_network_info=self._show_network_info
+                on_update_mac=self.on_update_mac,
+                show_network_info=False if self._kiosk_mode else self._show_network_info,
+                kiosk_mode=self._kiosk_mode,
             )
             c_key = (machine.get("mac") or "").replace("-", ":").lower() or machine.get("ip", "")
             cached_st = self._last_status_map.get(c_key)
@@ -137,10 +142,28 @@ class DeviceGridView(ctk.CTkScrollableFrame):
 
     def toggle_all_network_visibility(self) -> bool:
         """Alterna la visibilidad de la IP y MAC en todas las tarjetas de la cuadrícula."""
+        if self._kiosk_mode:
+            return False
         self._show_network_info = not self._show_network_info
         for card in self._cards:
             card.set_network_visibility(self._show_network_info)
         return self._show_network_info
+
+    def set_kiosk_mode(self, enabled: bool) -> None:
+        """Activa o desactiva el modo Kiosco (Solo Lectura) reconstruyendo las tarjetas."""
+        self._kiosk_mode = bool(enabled)
+        if self._kiosk_mode:
+            self._show_network_info = False
+        if self._last_devices:
+            self.render_devices(self._last_devices, status_map=self._last_status_map)
+
+    def update_device_wol_health(self, ip: Optional[str], mac: Optional[str], health: Dict[str, Any]) -> None:
+        """Actualiza la insignia WoL READY / WoL BLOQUEADO en la tarjeta correspondiente."""
+        for card in self._cards:
+            c_mac = card.machine.get("mac", "")
+            c_ip = card.machine.get("ip", "")
+            if (mac and c_mac.lower() == mac.lower()) or (ip and c_ip == ip):
+                card.set_wol_health(health)
 
     def update_device_status(self, ip: Optional[str], mac: Optional[str], status: str) -> None:
         """Actualiza el estado gráfico de una tarjeta específica de forma thread-safe."""
@@ -149,6 +172,14 @@ class DeviceGridView(ctk.CTkScrollableFrame):
             c_ip = card.machine.get("ip", "")
             if (mac and c_mac.lower() == mac.lower()) or (ip and c_ip == ip):
                 card.update_status(status)
+
+    def update_device_mac_mismatch(self, ip: Optional[str], mac: Optional[str], detected_mac: str) -> None:
+        """Muestra u oculta el aviso 'MAC cambiada — Actualizar' en la tarjeta correspondiente."""
+        for card in self._cards:
+            c_mac = card.machine.get("mac", "")
+            c_ip = card.machine.get("ip", "")
+            if (mac and c_mac.lower() == mac.lower()) or (ip and c_ip == ip):
+                card.set_mac_mismatch(detected_mac)
 
     def _on_configure(self, event) -> None:
         if self._resize_job is not None:

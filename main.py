@@ -57,10 +57,15 @@ def _fail_missing_dependency(err: ModuleNotFoundError) -> None:
 
 
 def main():
-    if "--daemon" in sys.argv[1:]:
+    extra_args = [arg for arg in sys.argv[1:] if arg.strip()]
+    if extra_args == ["--daemon"]:
         from cli import run_daemon
         run_daemon()
         return
+
+    # Descartar argumentos inesperados en modo gráfico (especialmente si Modo Kiosco está activo)
+    if extra_args:
+        sys.argv = [sys.argv[0]]
 
     app_instance = None
 

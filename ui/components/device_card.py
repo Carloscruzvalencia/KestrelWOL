@@ -3,9 +3,7 @@ Componente Tarjeta de Dispositivo (ui/components/device_card.py)
 KestrelWOL - CustomTkinter (Industrial Enterprise Dark Mode)
 """
 
-import threading
 import tkinter as tk
-from tkinter import messagebox
 from typing import Any, Callable, Dict, Optional
 import customtkinter as ctk
 
@@ -31,12 +29,12 @@ from core.config import (
     UI_RADIUS,
 )
 from services.audit_service import AuditService
-from services.system_service import SystemService
 from ui.components.computer_icon import ComputerIconComponent
+from ui.components.device_card_actions import DeviceCardActionsMixin
 from ui.components.icons import get_icon, get_status_dot
 
 
-class DeviceCardComponent(ctk.CTkFrame):
+class DeviceCardComponent(ctk.CTkFrame, DeviceCardActionsMixin):
     """
     Tarjeta individual de puesto (diseño cuadrado/modular preservado):
     - Superficie #111318 con borde hairline 1px (#222630 -> #2E3440 en hover).
@@ -59,7 +57,9 @@ class DeviceCardComponent(ctk.CTkFrame):
         on_power_action: Optional[Callable[[Dict[str, Any], str], None]] = None,
         on_move_card: Optional[Callable[[Dict[str, Any], int], None]] = None,
         on_reorder_drop: Optional[Callable[[Dict[str, Any], Dict[str, Any]], None]] = None,
+        on_update_mac: Optional[Callable[[Dict[str, Any], str], None]] = None,
         show_network_info: bool = False,
+        kiosk_mode: bool = False,
         **kwargs
     ):
         super().__init__(
@@ -82,7 +82,10 @@ class DeviceCardComponent(ctk.CTkFrame):
         self.on_power_action = on_power_action
         self.on_move_card = on_move_card
         self.on_reorder_drop = on_reorder_drop
-        self._show_network_info = show_network_info
+        self.on_update_mac = on_update_mac
+        self._detected_mac: str = ""
+        self._kiosk_mode = kiosk_mode
+        self._show_network_info = False if kiosk_mode else show_network_info
         self._drag_active = False
 
         self.audit = AuditService()
@@ -109,11 +112,12 @@ class DeviceCardComponent(ctk.CTkFrame):
             text=self.machine.get("name", "Unknown"),
             font=FONTS["title_card"],
             text_color=TEXT_PRIMARY,
-            cursor="hand2"
+            cursor="arrow" if self._kiosk_mode else "hand2"
         )
         lbl_name.pack(side=tk.LEFT)
-        self._bind_drag_handle(lbl_name)
-        self._bind_drag_handle(header_frame)
+        if not self._kiosk_mode:
+            self._bind_drag_handle(lbl_name)
+            self._bind_drag_handle(header_frame)
 
         zone_name = self.machine.get("zone", "General")
         btn_zone = ctk.CTkButton(
@@ -123,14 +127,14 @@ class DeviceCardComponent(ctk.CTkFrame):
             compound="left",
             font=FONTS["caption_normal"],
             fg_color=BG_ROW,
-            hover_color=HOVER_SECONDARY,
+            hover_color=BG_ROW if self._kiosk_mode else HOVER_SECONDARY,
             border_width=1,
             border_color=BG_BORDER,
             text_color=TEXT_MUTED,
             width=0,
             height=22,
             corner_radius=UI_RADIUS,
-            command=lambda: self.on_edit(self.machine) if self.on_edit else None
+            command=None if self._kiosk_mode else (lambda: self.on_edit(self.machine) if self.on_edit else None)
         )
         btn_zone.pack(side=tk.LEFT, padx=(8, 0))
 
@@ -146,6 +150,18 @@ class DeviceCardComponent(ctk.CTkFrame):
             pady=2
         )
         self.lbl_status.pack(side=tk.RIGHT)
+
+        # Insignia de Salud WoL pre-apagado (WoL READY / WoL BLOQUEADO)
+        self.lbl_wol_health = ctk.CTkLabel(
+            header_frame,
+            text="",
+            font=FONTS["micro"],
+            text_color=ACCENT_EMERALD,
+            fg_color=BG_ROW,
+            corner_radius=UI_RADIUS,
+            padx=6,
+            pady=2,
+        )
 
         # ======================================================================
         # 2. CUERPO: Icono Vectorial + IP/MAC Monoespaciado + Diagnóstico
@@ -191,7 +207,7 @@ class DeviceCardComponent(ctk.CTkFrame):
         self.lbl_mac.pack(fill=tk.X)
         self.lbl_mac.bind("<Button-1>", lambda e: self.toggle_network_visibility())
 
-        # Botón Toggle Privacidad (Ver / Ocultar IP y MAC)
+        # Botón Toggle Privacidad (Ver / Ocultar IP y MAC — oculto en modo Kiosco)
         self.btn_toggle_network = ctk.CTkButton(
             info_box,
             text="",
@@ -205,7 +221,8 @@ class DeviceCardComponent(ctk.CTkFrame):
             corner_radius=UI_RADIUS,
             command=self.toggle_network_visibility
         )
-        self.btn_toggle_network.pack(side=tk.LEFT, padx=(2, 6), pady=5)
+        if not self._kiosk_mode:
+            self.btn_toggle_network.pack(side=tk.LEFT, padx=(2, 6), pady=5)
 
         self._update_network_display()
 
@@ -242,10 +259,32 @@ class DeviceCardComponent(ctk.CTkFrame):
         self.lbl_ssh_diag.pack(anchor="e")
 
         # ======================================================================
+        # 2b. AVISO INLINE DE MAC CAMBIADA (ARP) — ACTUALIZACIÓN EN 1 CLIC
+        # ======================================================================
+        self.mac_alert_frame = ctk.CTkFrame(self, fg_color="transparent")
+        self.btn_update_mac = ctk.CTkButton(
+            self.mac_alert_frame,
+            text="",
+            image=get_icon("alert", ACCENT_AMBER, 13),
+            compound="left",
+            font=FONTS["caption_bold"],
+            fg_color="#1E180E",
+            hover_color="#2A2112",
+            border_width=1,
+            border_color=ACCENT_AMBER,
+            text_color=ACCENT_AMBER,
+            height=26,
+            corner_radius=UI_RADIUS,
+            command=self._handle_update_mac_click,
+        )
+        self.btn_update_mac.pack(fill=tk.X)
+
+        # ======================================================================
         # 3. BARRA HORARIO PROGRAMADO (discreta)
         # ======================================================================
-        sched_bar = ctk.CTkFrame(self, fg_color="transparent")
-        sched_bar.pack(fill=tk.X, padx=12, pady=(0, 6))
+        self._sched_bar = ctk.CTkFrame(self, fg_color="transparent")
+        self._sched_bar.pack(fill=tk.X, padx=12, pady=(0, 6))
+        sched_bar = self._sched_bar
 
         sched_text, sched_color = self._format_schedule_text()
         has_sched = bool(self.machine.get("schedule", {}).get("enabled"))
@@ -289,47 +328,48 @@ class DeviceCardComponent(ctk.CTkFrame):
         )
         self.btn_wake.pack(side=tk.LEFT, expand=True, fill=tk.X, padx=(0, 4))
 
-        # Apagar (Neutro hasta hover rojo destructivo #EF4444)
-        ctk.CTkButton(
-            row_power,
-            text="Apagar",
-            image=get_icon("power_off", TEXT_MUTED, 14),
-            compound="left",
-            width=0,
-            height=30,
-            font=FONTS["caption_bold"],
-            fg_color=BG_BTN_SECONDARY,
-            hover_color=ACCENT_ROSE,
-            border_width=1,
-            border_color=BG_BORDER_BUTTON,
-            text_color=TEXT_MUTED,
-            corner_radius=UI_RADIUS,
-            command=self._handle_shutdown
-        ).pack(side=tk.LEFT, expand=True, fill=tk.X, padx=2)
+        # Apagar y Reiniciar (ocultos en modo Kiosco / Solo Lectura)
+        if not self._kiosk_mode:
+            ctk.CTkButton(
+                row_power,
+                text="Apagar",
+                image=get_icon("power_off", TEXT_MUTED, 14),
+                compound="left",
+                width=0,
+                height=30,
+                font=FONTS["caption_bold"],
+                fg_color=BG_BTN_SECONDARY,
+                hover_color=ACCENT_ROSE,
+                border_width=1,
+                border_color=BG_BORDER_BUTTON,
+                text_color=TEXT_MUTED,
+                corner_radius=UI_RADIUS,
+                command=self._handle_shutdown
+            ).pack(side=tk.LEFT, expand=True, fill=tk.X, padx=2)
 
-        # Reiniciar (Monocromo secundario)
-        ctk.CTkButton(
-            row_power,
-            text="Reiniciar",
-            image=get_icon("refresh", TEXT_SECONDARY, 14),
-            compound="left",
-            width=0,
-            height=30,
-            font=FONTS["caption_bold"],
-            fg_color=BG_BTN_SECONDARY,
-            hover_color=HOVER_SECONDARY,
-            border_width=1,
-            border_color=BG_BORDER_BUTTON,
-            text_color=TEXT_SECONDARY,
-            corner_radius=UI_RADIUS,
-            command=self._handle_reboot
-        ).pack(side=tk.LEFT, expand=True, fill=tk.X, padx=(4, 0))
+            ctk.CTkButton(
+                row_power,
+                text="Reiniciar",
+                image=get_icon("refresh", TEXT_SECONDARY, 14),
+                compound="left",
+                width=0,
+                height=30,
+                font=FONTS["caption_bold"],
+                fg_color=BG_BTN_SECONDARY,
+                hover_color=HOVER_SECONDARY,
+                border_width=1,
+                border_color=BG_BORDER_BUTTON,
+                text_color=TEXT_SECONDARY,
+                corner_radius=UI_RADIUS,
+                command=self._handle_reboot
+            ).pack(side=tk.LEFT, expand=True, fill=tk.X, padx=(4, 0))
 
         # ======================================================================
         # 5. FILA 2 DE BOTONES: ACCESO REMOTO + MENÚ CONTEXTUAL (...)
         # ======================================================================
         row_tools = ctk.CTkFrame(self, fg_color="transparent")
-        row_tools.pack(fill=tk.X, padx=12, pady=(0, 10))
+        if not self._kiosk_mode:
+            row_tools.pack(fill=tk.X, padx=12, pady=(0, 10))
 
         # RDP
         ctk.CTkButton(
@@ -401,90 +441,6 @@ class DeviceCardComponent(ctk.CTkFrame):
         )
         self.btn_more.pack(side=tk.LEFT, padx=(4, 0))
 
-    def _show_context_menu(self) -> None:
-        """Abre un menú contextual oscuro con las acciones de gestión de la tarjeta."""
-        menu = tk.Menu(
-            self,
-            tearoff=0,
-            bg=BG_CARD,
-            fg=TEXT_PRIMARY,
-            activebackground=BG_ROW,
-            activeforeground=ACCENT_EMERALD,
-            bd=1,
-            relief="solid",
-            font=("Segoe UI", 9)
-        )
-        menu.add_command(
-            label="  Editar dispositivo",
-            command=lambda: self.on_edit(self.machine) if self.on_edit else None
-        )
-        menu.add_command(
-            label="  Programar horario",
-            command=lambda: self.on_schedule(self.machine) if self.on_schedule else None
-        )
-        if self.on_move_card:
-            menu.add_separator()
-            menu.add_command(
-                label="  Mover antes",
-                command=lambda: self.on_move_card(self.machine, -1)
-            )
-            menu.add_command(
-                label="  Mover atrás",
-                command=lambda: self.on_move_card(self.machine, 1)
-            )
-        menu.add_separator()
-        menu.add_command(
-            label="  Eliminar dispositivo",
-            foreground=ACCENT_ROSE,
-            activeforeground=ACCENT_ROSE,
-            command=lambda: self.on_delete(self.machine) if self.on_delete else None
-        )
-        try:
-            x = self.btn_more.winfo_rootx()
-            y = self.btn_more.winfo_rooty() + self.btn_more.winfo_height()
-            menu.tk_popup(x, y)
-        except Exception:
-            pass
-
-    def _bind_drag_handle(self, widget) -> None:
-        """Permite arrastrar la cabecera de una tarjeta sobre otra para reordenar."""
-        widget.bind("<ButtonPress-1>", self._on_drag_start, add="+")
-        widget.bind("<B1-Motion>", self._on_drag_motion, add="+")
-        widget.bind("<ButtonRelease-1>", self._on_drag_release, add="+")
-
-    def _on_drag_start(self, _event) -> None:
-        self._drag_active = True
-
-    def _on_drag_motion(self, _event) -> None:
-        if self._drag_active:
-            try:
-                self.configure(border_color=ACCENT_EMERALD)
-            except Exception:
-                pass
-
-    def _on_drag_release(self, event) -> None:
-        if not self._drag_active:
-            return
-        self._drag_active = False
-        try:
-            self.configure(border_color=BG_BORDER)
-        except Exception:
-            pass
-
-        if not self.on_reorder_drop:
-            return
-        try:
-            target = self.winfo_containing(event.x_root, event.y_root)
-            while target is not None and not isinstance(target, DeviceCardComponent):
-                target = getattr(target, "master", None)
-            if target is not None and target is not self and target.machine is not self.machine:
-                self.on_reorder_drop(self.machine, target.machine)
-        except Exception:
-            pass
-
-    # ==========================================================================
-    # LÓGICA DE CONTROL, TELEMETRÍA Y ACCIONES
-    # ==========================================================================
     def _format_schedule_text(self) -> tuple[str, str]:
         schedule = self.machine.get("schedule")
         if not schedule or not schedule.get("enabled") or not schedule.get("time"):
@@ -504,55 +460,6 @@ class DeviceCardComponent(ctk.CTkFrame):
             d_str = "NINGUNO"
 
         return f"{schedule['time']} ({d_str})", ACCENT_AMBER
-
-    def _start_diag_check(self) -> None:
-        """Escanea en segundo plano si los puertos RDP y SSH responden."""
-        ip = self.machine.get("ip")
-        if not ip:
-            return
-
-        def _worker():
-            res = SystemService.check_machine_services(ip)
-            try:
-                if self.winfo_exists():
-                    self.after(0, lambda: self._apply_diag_results(res))
-            except (tk.TclError, RuntimeError):
-                pass
-
-        threading.Thread(target=_worker, daemon=True).start()
-
-    def _apply_diag_results(self, res: Dict[str, bool]) -> None:
-        if not self.winfo_exists():
-            return
-        if res.get("rdp"):
-            self.lbl_rdp_diag.configure(
-                text="  RDP",
-                image=get_status_dot(ACCENT_EMERALD, 6),
-                fg_color=BG_ROW,
-                text_color=ACCENT_EMERALD
-            )
-        else:
-            self.lbl_rdp_diag.configure(
-                text="  RDP",
-                image=get_status_dot(TEXT_DISABLED, 6),
-                fg_color=BG_ROW,
-                text_color=TEXT_DISABLED
-            )
-
-        if res.get("ssh"):
-            self.lbl_ssh_diag.configure(
-                text="  SSH",
-                image=get_status_dot(ACCENT_EMERALD, 6),
-                fg_color=BG_ROW,
-                text_color=ACCENT_EMERALD
-            )
-        else:
-            self.lbl_ssh_diag.configure(
-                text="  SSH",
-                image=get_status_dot(TEXT_DISABLED, 6),
-                fg_color=BG_ROW,
-                text_color=TEXT_DISABLED
-            )
 
     def update_status(self, status: str) -> None:
         """Actualiza el estado gráfico de forma thread-safe."""
@@ -580,102 +487,16 @@ class DeviceCardComponent(ctk.CTkFrame):
                 text_color=TEXT_DISABLED
             )
 
-    def _handle_rdp(self) -> None:
-        if self.on_launch_rdp:
-            self.on_launch_rdp(self.machine)
-        else:
-            ip = self.machine.get("ip")
-            SystemService.launch_rdp(ip)
-
-    def _handle_ssh(self) -> None:
-        if self.on_launch_ssh:
-            self.on_launch_ssh(self.machine)
-        else:
-            ip = self.machine.get("ip")
-            SystemService.launch_ssh(
-                ip,
-                user=self.machine.get("ssh_user"),
-                ssh_key=self.machine.get("ssh_key"),
-            )
-
-    def _execute_power_action_async(self, action: str) -> None:
-        """Ejecuta apagado o reinicio remoto en hilo secundario para no bloquear la GUI."""
-        name = self.machine.get("name", "el equipo")
-        ip = self.machine.get("ip")
-        if not ip:
-            messagebox.showwarning("Aviso", "El equipo no tiene una IP configurada.")
-            return
-
-        is_reboot = (action == "reboot")
-        act_upper = "REINICIO" if is_reboot else "APAGADO"
-        act_title = "Reinicio" if is_reboot else "Apagado"
-        audit_event = "REMOTE_REBOOT" if is_reboot else "REMOTE_SHUTDOWN"
-
-        method = self.machine.get("shutdown_method", "rpc")
-        ssh_user = self.machine.get("ssh_user")
-        ssh_key = self.machine.get("ssh_key")
-        method_label = {"ssh_linux": "SSH Linux/SteamOS", "ssh_windows": "SSH Windows"}.get(method, "Windows RPC")
-
-        if not messagebox.askyesno(
-            f"Confirmar {act_title} Remoto",
-            f"¿Deseas ordenar el {act_upper} remoto de '{name}' ({ip}) mediante {method_label}?",
-            icon="warning"
-        ):
-            return
-
-        def _worker() -> None:
-            ok, msg = SystemService.remote_power_action(
-                ip,
-                action=action,
-                timeout_sec=30,
-                method=method,
-                ssh_user=ssh_user,
-                ssh_key=ssh_key,
-            )
-            self.audit.log(
-                audit_event,
-                host=name,
-                ip=ip,
-                mac=self.machine.get("mac"),
-                status="SUCCESS" if ok else "ERROR",
-                details=msg
-            )
-
-            def _notify_ui() -> None:
-                if not self.winfo_exists():
-                    return
-                if ok:
-                    if self.on_power_action:
-                        self.on_power_action(self.machine, action)
-                    messagebox.showinfo(f"{act_title} Ordenado", msg)
-                else:
-                    messagebox.showerror("Error de Comunicación", msg)
-
-            try:
-                if self.winfo_exists():
-                    self.after(0, _notify_ui)
-            except (tk.TclError, RuntimeError):
-                pass
-
-        threading.Thread(target=_worker, daemon=True).start()
-
-    def _handle_shutdown(self) -> None:
-        self._execute_power_action_async("shutdown")
-
-    def _handle_reboot(self) -> None:
-        self._execute_power_action_async("reboot")
-
-    # --------------------------------------------------------------------------
-    # PRIVACIDAD Y VISIBILIDAD DE RED (IP / MAC)
-    # --------------------------------------------------------------------------
     def toggle_network_visibility(self) -> None:
         """Alterna la visibilidad de la IP y MAC en la tarjeta."""
+        if self._kiosk_mode:
+            return
         self._show_network_info = not self._show_network_info
         self._update_network_display()
 
     def set_network_visibility(self, visible: bool) -> None:
         """Establece explícitamente si mostrar u ocultar la IP y MAC."""
-        self._show_network_info = visible
+        self._show_network_info = False if self._kiosk_mode else visible
         self._update_network_display()
 
     def _update_network_display(self) -> None:
@@ -701,3 +522,35 @@ class DeviceCardComponent(ctk.CTkFrame):
                 fg_color=BG_BTN_SECONDARY,
                 hover_color=HOVER_SECONDARY
             )
+
+    def set_mac_mismatch(self, detected_mac: str) -> None:
+        """Muestra u oculta el botón 'MAC cambiada — Actualizar' en un clic."""
+        if self._kiosk_mode:
+            return
+        self._detected_mac = (detected_mac or "").strip().upper()
+        if self._detected_mac:
+            self.btn_update_mac.configure(
+                text=f"  MAC cambiada ({self._detected_mac}) — Actualizar"
+            )
+            if not self.mac_alert_frame.winfo_ismapped():
+                self.mac_alert_frame.pack(fill=tk.X, padx=12, pady=(0, 6), before=self._sched_bar)
+        else:
+            if self.mac_alert_frame.winfo_ismapped():
+                self.mac_alert_frame.pack_forget()
+
+    def set_wol_health(self, health: Dict[str, Any]) -> None:
+        """Muestra la insignia 'WoL READY' (verde) o 'WoL BLOQUEADO' (ámbar) pre-apagado."""
+        st = (health or {}).get("status", "unknown")
+        label = (health or {}).get("label", "")
+        if st == "ready" and label:
+            self.lbl_wol_health.configure(text=label, text_color=ACCENT_EMERALD, fg_color="#0D1E18")
+            if not self.lbl_wol_health.winfo_ismapped():
+                self.lbl_wol_health.pack(side=tk.RIGHT, padx=(0, 6))
+        elif st == "blocked" and label:
+            self.lbl_wol_health.configure(text=label, text_color=ACCENT_AMBER, fg_color="#1E180E")
+            if not self.lbl_wol_health.winfo_ismapped():
+                self.lbl_wol_health.pack(side=tk.RIGHT, padx=(0, 6))
+        else:
+            if self.lbl_wol_health.winfo_ismapped():
+                self.lbl_wol_health.pack_forget()
+

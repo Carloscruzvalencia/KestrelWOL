@@ -1,12 +1,19 @@
 #!/usr/bin/env python3
 """
 KestrelWOL - Test Suite Runner (tests/run_tests.py)
-Ejecuta la suite completa de pruebas unitarias y de integración de forma rápida.
+Ejecuta toda la suite aislada en un directorio temporal (KESTRELWOL_DATA_DIR)
+para no generar ni dejar archivos residuales en data/ del repositorio.
+Salida mínima en tokens por defecto:
+  - Si todo pasa: una sola línea compacta (ej. "OK 75/75 (1.20s)").
+  - Si algo falla: únicamente el test afectado y la línea concreta del error.
+  - Usa `-v` / `--verbose` si necesitas el detalle completo de unittest.
 """
 
+import io
 import os
 from pathlib import Path
 import sys
+import tempfile
 import time
 import unittest
 
@@ -17,43 +24,75 @@ if sys.stdout is not None:
         pass
 
 
-def main():
-    # Asegurar que el directorio raíz del proyecto esté en sys.path
+def _extract_error_summary(tb_text: str) -> str:
+    """Devuelve solo la última línea útil del traceback (tipo y mensaje del error)."""
+    lines = [ln.strip() for ln in (tb_text or "").splitlines() if ln.strip()]
+    return lines[-1] if lines else "Error sin detalle"
+
+
+def _close_audit_handlers() -> None:
+    """Cierra los manejadores de archivo de AuditService para liberar el TempDir en Windows."""
+    mod = sys.modules.get("services.audit_service")
+    if mod is None:
+        return
+    cls = getattr(mod, "AuditService", None)
+    inst = getattr(cls, "_instance", None) if cls is not None else None
+    logger = getattr(inst, "_logger", None) if inst is not None else None
+    if logger is not None:
+        for h in list(logger.handlers):
+            try:
+                h.flush()
+                h.close()
+            except Exception:
+                pass
+            try:
+                logger.removeHandler(h)
+            except Exception:
+                pass
+
+
+def main() -> None:
+    verbose = "-v" in sys.argv or "--verbose" in sys.argv
+
     repo_root = Path(__file__).resolve().parent.parent
     if str(repo_root) not in sys.path:
         sys.path.insert(0, str(repo_root))
 
-    print("=" * 70)
-    print(" 🦅 KESTRELWOL TEST SUITE - FAST VERIFICATION RUNNER")
-    print("=" * 70)
+    prev_data_dir = os.environ.get("KESTRELWOL_DATA_DIR")
+    with tempfile.TemporaryDirectory(prefix="kestrelwol_tests_") as tmp_dir:
+        os.environ["KESTRELWOL_DATA_DIR"] = tmp_dir
+        try:
+            start_time = time.time()
+            tests_dir = Path(__file__).parent
+            suite = unittest.TestLoader().discover(start_dir=str(tests_dir), pattern="test_*.py")
 
-    start_time = time.time()
+            if verbose:
+                result = unittest.TextTestRunner(verbosity=2).run(suite)
+                exit_code = 0 if result.wasSuccessful() else 1
+            else:
+                sink = io.StringIO()
+                result = unittest.TextTestRunner(stream=sink, verbosity=0).run(suite)
+                elapsed = time.time() - start_time
 
-    # Descubrir y cargar todos los tests dentro del paquete 'tests'
-    tests_dir = Path(__file__).parent
-    loader = unittest.TestLoader()
-    suite = loader.discover(start_dir=str(tests_dir), pattern="test_*.py")
+                if result.wasSuccessful():
+                    print(f"OK {result.testsRun}/{result.testsRun} ({elapsed:.2f}s)")
+                    exit_code = 0
+                else:
+                    bad_count = len(result.failures) + len(result.errors)
+                    print(f"FAIL {bad_count}/{result.testsRun} ({elapsed:.2f}s)")
+                    for test, tb in result.failures:
+                        print(f"[FAIL] {test.id()}: {_extract_error_summary(tb)}")
+                    for test, tb in result.errors:
+                        print(f"[ERR] {test.id()}: {_extract_error_summary(tb)}")
+                    exit_code = 1
+        finally:
+            _close_audit_handlers()
+            if prev_data_dir is None:
+                os.environ.pop("KESTRELWOL_DATA_DIR", None)
+            else:
+                os.environ["KESTRELWOL_DATA_DIR"] = prev_data_dir
 
-    # Ejecutar con runner verbal
-    runner = unittest.TextTestRunner(verbosity=2)
-    result = runner.run(suite)
-
-    elapsed = time.time() - start_time
-
-    print("=" * 70)
-    print(f" Tests ejecutados: {result.testsRun}")
-    print(f" Éxitos:           {result.testsRun - len(result.failures) - len(result.errors)}")
-    print(f" Fallos:           {len(result.failures)}")
-    print(f" Errores:          {len(result.errors)}")
-    print(f" Tiempo total:     {elapsed:.3f} segundos")
-    print("=" * 70)
-
-    if result.wasSuccessful():
-        print(" [OK] Todos los componentes han pasado las pruebas satisfactoriamente.")
-        sys.exit(0)
-    else:
-        print(" [ERROR] Se han detectado fallos en las pruebas.")
-        sys.exit(1)
+    sys.exit(exit_code)
 
 
 if __name__ == "__main__":

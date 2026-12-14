@@ -3,10 +3,18 @@ Servicio de Icono en Bandeja del Sistema (services/tray_service.py)
 KestrelWOL - Arquitectura Desacoplada Offline-First
 """
 
+from __future__ import annotations
+
 import threading
 from typing import Callable, Optional
-from PIL import Image, ImageDraw
-import pystray
+
+try:
+    from PIL import Image, ImageDraw
+    import pystray
+except ImportError:  # Permite importar servicios en modo CLI/tests sin dependencias GUI
+    Image = None  # type: ignore[assignment]
+    ImageDraw = None  # type: ignore[assignment]
+    pystray = None  # type: ignore[assignment]
 
 
 class TrayService:
@@ -40,6 +48,8 @@ class TrayService:
 
     def start(self) -> None:
         """Inicia el icono en la bandeja del sistema en un hilo secundario."""
+        if pystray is None or Image is None or ImageDraw is None:
+            return
         with self._lock:
             if self._icon is not None:
                 return

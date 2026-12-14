@@ -7,21 +7,20 @@ falsos positivos heurísticos (Trojan:Win32/Wacatac) en Windows Defender y Smart
 
 from pathlib import Path
 
-ROOT_DIR = Path(SPECPATH).resolve()
+ROOT_DIR = Path(SPECPATH).resolve().parent
 ICON_PATH = ROOT_DIR / "build" / "kestrelwol.ico"
 
 added_datas = [
-    ("services/oui_db.zlib", "services"),
-    ("assets", "assets"),
-    ("docs", "docs"),
-    ("examples", "examples"),
-    ("LICENSE", "."),
-    ("PRIVACY.md", "."),
-    ("README.md", "."),
+    (str(ROOT_DIR / "services/oui_db.zlib"), "services"),
+    (str(ROOT_DIR / "assets"), "assets"),
+    (str(ROOT_DIR / "docs"), "docs"),
+    (str(ROOT_DIR / "LICENSE"), "."),
+    (str(ROOT_DIR / "docs/PRIVACY.md"), "."),
+    (str(ROOT_DIR / "README.md"), "."),
 ]
 
 a = Analysis(
-    ["main.py"],
+    [str(ROOT_DIR / "main.py")],
     pathex=[str(ROOT_DIR)],
     binaries=[],
     datas=added_datas,
@@ -30,7 +29,6 @@ a = Analysis(
         "customtkinter",
         "pystray._win32",
         "PIL._tkinter_finder",
-        "wakeonlan",
     ],
     hookspath=[],
     hooksconfig={},

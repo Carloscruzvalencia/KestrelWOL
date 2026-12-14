@@ -9,7 +9,7 @@ import signal
 import sys
 import threading
 from typing import Any, Dict, List, Optional
-from services import AuditService, MonitorService, SchedulerService, StorageService, SystemService, WolService
+from services import AuditService, MonitorService, SchedulerService, StorageService, SystemService, WolDiagnosticService, WolService, WolSnifferService
 
 if sys.stdout is not None:
     try:
@@ -97,13 +97,25 @@ def run_daemon(reload_interval: float = 30.0, interface_ip: Optional[str] = None
     Ejecuta el motor de horarios (SchedulerService) y monitorización (MonitorService)
     de forma desatendida sin interfaz gráfica ni sesión de usuario abierta.
     """
+    SystemService.cleanup_stale_locks()
+    daemon_lock = SystemService.acquire_daemon_lock()
+    if daemon_lock is None:
+        if sys.stdout is not None:
+            print("[!] Ya existe una instancia de KestrelWOL --daemon ejecutándose en este equipo.", flush=True)
+        return
+
     storage = StorageService()
     audit = AuditService()
     chosen_iface = interface_ip if interface_ip is not None else storage.get_preferred_interface()
     wol = WolService(audit_service=audit, default_interface_ip=chosen_iface)
     stop_event = threading.Event()
 
-    monitor = MonitorService(audit_service=audit)
+    def _on_watchdog_wake(machine: Dict[str, Any], _attempt: int, _max_retries: int) -> None:
+        ok, _ = wol.wake_single(machine)
+        if ok:
+            monitor.track_power_transition(machine, expected_status="online")
+
+    monitor = MonitorService(audit_service=audit, on_watchdog_wake=_on_watchdog_wake)
 
     def _on_scheduled_wake(machine: Dict[str, Any]) -> None:
         ok, _ = wol.wake_single(machine)
@@ -143,6 +155,7 @@ def run_daemon(reload_interval: float = 30.0, interface_ip: Optional[str] = None
         scheduler.stop()
         monitor.stop()
         audit.log("DAEMON_STOP", status="SUCCESS", details="Modo --daemon detenido limpiamente")
+        SystemService.release_daemon_lock(daemon_lock)
 
 
 def main():
@@ -159,7 +172,9 @@ def main():
     parser.add_argument("--check-services", type=str, default=None, help="Comprueba puertos RDP, SSH, WEB, VNC en una IP")
     parser.add_argument("--shutdown", type=str, default=None, help="Ordena apagado remoto a la IP especificada")
     parser.add_argument("--reboot", type=str, default=None, help="Ordena reinicio remoto a la IP especificada")
-    parser.add_argument("--method", type=str, default="rpc", choices=["rpc", "ssh_linux", "ssh_windows"], help="Método para --shutdown/--reboot (defecto: rpc)")
+    parser.add_argument("--suspend", type=str, default=None, help="Ordena suspensión remota (Sleep) a la IP especificada")
+    parser.add_argument("--hibernate", type=str, default=None, help="Ordena hibernación remota a la IP especificada")
+    parser.add_argument("--method", type=str, default="rpc", choices=["rpc", "ssh_linux", "ssh_windows"], help="Método para --shutdown/--reboot/--suspend/--hibernate (defecto: rpc)")
     parser.add_argument("--ssh-user", type=str, default=None, help="Usuario SSH opcional para --shutdown/--reboot")
     parser.add_argument("--ssh-key", type=str, default=None, help="Ruta a llave privada SSH para --shutdown/--reboot")
     parser.add_argument("--daemon", action="store_true", help="Ejecuta horarios y monitorización en segundo plano sin GUI")
@@ -170,17 +185,98 @@ def main():
     parser.add_argument("--wake-mac", type=str, default=None, help="Envía un Magic Packet directo a una MAC sin registro previo")
     parser.add_argument("--ip", type=str, default=None, help="IP opcional asociada a --wake-mac para broadcast dirigido")
     parser.add_argument("--subnet-mask", type=str, default=None, help="Máscara/CIDR opcional para --wake-mac (ej. /23)")
+    parser.add_argument("--broadcast-target", type=str, default=None, help="IP de broadcast remota/VPN o dominio DDNS para --wake-mac (ej. 192.168.2.255)")
+    parser.add_argument("--wol-port", type=int, default=None, help="Puerto UDP opcional para --wake-mac (defecto: 9 y 7)")
     parser.add_argument("--interface", type=str, default=None, help="IP local de la NIC de salida para enlazar sockets WoL (o 'auto')")
     parser.add_argument("--list-interfaces", action="store_true", help="Lista las interfaces IPv4 locales detectadas (físicas y virtuales)")
+    parser.add_argument("--diagnose-wol", action="store_true", help="Diagnostica Fast Startup, Wake on Magic Packet y EEE en este PC Windows")
+    parser.add_argument("--export-wol-script", type=str, default=None, help="Genera el script .ps1 (1 clic) para preparar un PC destino Windows para WoL")
+    parser.add_argument("--sniff-wol", action="store_true", help="Escucha Magic Packets WoL en puertos UDP 7 y 9 hasta Ctrl+C")
+    parser.add_argument("--pin", type=str, default=None, help="PIN de administrador requerido para acciones destructivas si el Modo Kiosco está activo")
 
     args = parser.parse_args()
     storage = StorageService()
     effective_iface = args.interface if args.interface is not None else storage.get_preferred_interface()
 
+    # Coherencia de Modo Kiosco en CLI: bloquear acciones destructivas/admin sin PIN válido
+    destructive_cli = any([
+        args.shutdown,
+        args.reboot,
+        args.suspend,
+        args.hibernate,
+        args.import_csv,
+        args.export_csv,
+        args.install_service,
+        args.uninstall_service,
+    ])
+    if destructive_cli and storage.is_kiosk_mode_enabled():
+        remaining = storage.get_kiosk_lockout_remaining()
+        if remaining > 0:
+            AuditService().log(
+                "KIOSK_UNLOCK_FAILED",
+                status="WARNING",
+                details=f"CLI bloqueada por enfriamiento anti-fuerza bruta ({remaining}s)",
+            )
+            print(f"[!] Demasiados intentos fallidos. Espera {remaining}s antes de volver a intentarlo.")
+            sys.exit(1)
+        if not args.pin:
+            AuditService().log(
+                "KIOSK_UNLOCK_FAILED",
+                status="WARNING",
+                details="Acción CLI destructiva/admin bloqueada por Modo Kiosco (falta --pin)",
+            )
+            print("[!] Modo Kiosco activo: acción bloqueada. Proporciona --pin <PIN> válido.")
+            sys.exit(1)
+        ok_pin, attempts, lockout = storage.verify_kiosk_pin_with_backoff(args.pin)
+        if not ok_pin:
+            extra = f" — bloqueo {lockout}s" if lockout > 0 else ""
+            AuditService().log(
+                "KIOSK_UNLOCK_FAILED",
+                status="WARNING",
+                details=f"PIN inválido en CLI (intento #{attempts}{extra})",
+            )
+            if lockout > 0:
+                print(f"[!] PIN inválido (intento #{attempts}). Enfriamiento activado: {lockout}s.")
+            else:
+                print("[!] Modo Kiosco activo: acción bloqueada. Proporciona --pin <PIN> válido.")
+            sys.exit(1)
+
     if args.daemon:
         run_daemon(interface_ip=effective_iface)
     elif args.list_interfaces:
         list_interfaces()
+    elif args.diagnose_wol:
+        report = WolDiagnosticService.diagnose_local_pc()
+        print(f"\n[*] {report['summary']}\n")
+        for item in report["checks"]:
+            tag = item["status"].upper()
+            print(f"  [{tag:<7}] {item['title']} -> {item['value']}")
+            print(f"            {item['detail']}")
+        print()
+        sys.exit(0 if report["overall"] != "error" else 1)
+    elif args.export_wol_script:
+        ok, msg = WolDiagnosticService.export_target_setup_script(Path(args.export_wol_script), create_bat_launcher=True)
+        print(f"[{'+' if ok else '!'}] {msg}")
+        sys.exit(0 if ok else 1)
+    elif args.sniff_wol:
+        sniffer = WolSnifferService()
+        ok, msg = sniffer.start(
+            on_packet=lambda ev: print(
+                f"[{ev['timestamp']}] UDP:{ev['port']} | {ev['source_ip']}:{ev['source_port']} -> "
+                f"MAC {ev['target_mac']} ({ev['length']}B) [{'OK' if ev['is_valid_wol'] else 'NO-WOL'}]",
+                flush=True,
+            )
+        )
+        print(f"[{'+' if ok else '!'}] {msg}", flush=True)
+        if not ok:
+            sys.exit(1)
+        try:
+            threading.Event().wait()
+        except KeyboardInterrupt:
+            pass
+        finally:
+            sniffer.stop()
+        sys.exit(0)
     elif args.verify_audit:
         res = AuditService.verify_integrity()
         print(f"[{'+' if res['valid'] else '!'}] {res['message']}")
@@ -194,6 +290,8 @@ def main():
             host_name="CLI-Direct",
             subnet_mask=args.subnet_mask,
             interface_ip=args.interface,
+            broadcast_target=args.broadcast_target,
+            wol_port=args.wol_port,
         )
         print(f"[{'+' if ok else '!'}] {msg}")
         sys.exit(0 if ok else 1)
@@ -236,6 +334,20 @@ def main():
         print(f"[*] Solicitando reinicio remoto ({args.method}) para {ip}...")
         ok, msg = SystemService.remote_power_action(
             ip, action="reboot", method=args.method, ssh_user=args.ssh_user, ssh_key=args.ssh_key
+        )
+        print(f"[{'+' if ok else '!'}] {msg}")
+    elif args.suspend:
+        ip = args.suspend
+        print(f"[*] Solicitando suspensión remota ({args.method}) para {ip}...")
+        ok, msg = SystemService.remote_power_action(
+            ip, action="suspend", method=args.method, ssh_user=args.ssh_user, ssh_key=args.ssh_key
+        )
+        print(f"[{'+' if ok else '!'}] {msg}")
+    elif args.hibernate:
+        ip = args.hibernate
+        print(f"[*] Solicitando hibernación remota ({args.method}) para {ip}...")
+        ok, msg = SystemService.remote_power_action(
+            ip, action="hibernate", method=args.method, ssh_user=args.ssh_user, ssh_key=args.ssh_key
         )
         print(f"[{'+' if ok else '!'}] {msg}")
     elif args.zone:

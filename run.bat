@@ -5,7 +5,7 @@ cd /d "%~dp0"
 :: Inicio directo sin consola ni comprobaciones bloqueantes
 where pythonw >nul 2>&1
 if %errorlevel% equ 0 (
-    start "" pythonw "%~dp0gui.pyw"
+    start "" pythonw "%~dp0packaging\gui.pyw"
     exit /b 0
 )
 

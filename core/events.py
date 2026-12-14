@@ -50,8 +50,19 @@ def safe_gui_dispatch(root: Any, callback: Callable[..., Any], *args: Any, **kwa
         return
 
     try:
+        if hasattr(root, "winfo_exists") and not root.winfo_exists():
+            return
+
+        def _invoke() -> None:
+            try:
+                if hasattr(root, "winfo_exists") and not root.winfo_exists():
+                    return
+                callback(*args, **kwargs)
+            except Exception:
+                pass
+
         # Programar la llamada en el siguiente ciclo de la cola de eventos de Tk
-        root.after(0, lambda: callback(*args, **kwargs))
+        root.after(0, _invoke)
     except Exception:
         # En caso de que la ventana esté en proceso de destrucción (cierre de app)
         pass

@@ -11,6 +11,8 @@ from .schedule_modal import ScheduleModal
 from .scanner_modal import ScannerModal
 from .ignored_modal import IgnoredModal
 from .remote_control_modal import RemoteControlModal
+from .wol_diagnostic_modal import WolDiagnosticModal
+from .wol_sniffer_modal import WolSnifferModal
 
 __all__ = [
     "LegalTermsModal",
@@ -21,4 +23,6 @@ __all__ = [
     "ScannerModal",
     "IgnoredModal",
     "RemoteControlModal",
+    "WolDiagnosticModal",
+    "WolSnifferModal",
 ]

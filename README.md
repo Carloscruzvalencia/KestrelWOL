@@ -32,6 +32,11 @@
 | **Programador semanal desatendido con System Tray** | ✔️ | 〰️ |
 | **Agrupación y filtrado inteligente por zonas** | ✔️ | ❌ |
 | **Importación/Exportación CSV segura (anti-fórmulas)** | ✔️ | ❌ |
+| **Verificador de «Salud WoL» pre-apagado (`WoL READY` / `WoL BLOQUEADO`)** | ✔️ | ❌ |
+| **Modo Kiosco / Solo Lectura con PIN (GUI + Bandeja + CLI + solo lectura)** | ✔️ | ❌ |
+| **Script Zero-Touch `setup_wol_client.ps1` (Fast Startup, NIC física, Firewall, CSV/JSON)** | ✔️ | ❌ |
+| **Sniffer UDP 7/9, VPN Directed Broadcast/DDNS, Watchdog y Secuencias de arranque** | ✔️ | ❌ |
+| **Suspensión / Hibernación remota + detección de cambio de MAC en ARP (1 clic)** | ✔️ | ❌ |
 
 ---
 
@@ -42,7 +47,7 @@
 - **Entorno de Ejecución**: Python 3.10 o superior (el lanzador lo instala automáticamente si falta).
 
 ### 🚀 Lanzamiento en 1 Clic (Recomendado)
-Haz doble clic en **`gui.pyw`** (sin ventana de terminal) o en **`run.bat`** para iniciar la aplicación al instante; las comprobaciones de entorno y permisos se ejecutan en segundo plano.
+Haz doble clic en **`packaging/gui.pyw`** (sin ventana de terminal) o en **`run.bat`** para iniciar la aplicación al instante; las comprobaciones de entorno y permisos se ejecutan en segundo plano.
 
 ```cmd
 # Lanzamiento directo desde CMD o PowerShell:
@@ -61,7 +66,7 @@ pip install -r requirements.txt
 python main.py
 ```
 
-> **Consejo para entornos sin consola**: Puedes iniciar el lanzador silencioso de Windows haciendo doble clic en **`gui.pyw`** para ocultar cualquier ventana de terminal en segundo plano.
+> **Consejo para entornos sin consola**: Puedes iniciar el lanzador silencioso de Windows haciendo doble clic en **`packaging/gui.pyw`** para ocultar cualquier ventana de terminal en segundo plano.
 
 ---
 
@@ -85,12 +90,22 @@ python cli.py --list
 # Escanear puertos y servicios abiertos en un host (RDP, SSH, WEB, VNC)
 python cli.py --check-services <IP_EQUIPO>
 
-# Ordenar un apagado o reinicio preventivo remoto (30s)
+# Ordenar un apagado, reinicio, suspensión o hibernación remota
 python cli.py --shutdown <IP_EQUIPO>
 python cli.py --reboot <IP_EQUIPO>
+python cli.py --suspend <IP_EQUIPO>
+python cli.py --hibernate <IP_EQUIPO>
 
-# Encender un equipo puntual sin registrarlo previamente en machines.json
-python cli.py --wake-mac AA:BB:CC:DD:EE:FF --ip 192.168.1.50 --subnet-mask /24
+# Diagnosticar este PC, exportar script Zero-Touch (.ps1) o abrir Sniffer UDP 7/9
+python cli.py --diagnose-wol
+python cli.py --export-wol-script "setup_wol_client.ps1"
+python cli.py --sniff-wol
+
+# Encender un equipo puntual (con soporte VPN / broadcast remoto o DDNS)
+python cli.py --wake-mac AA:BB:CC:DD:EE:FF --ip 192.168.2.50 --broadcast-target 192.168.2.255 --wol-port 9
+
+# Si el Modo Kiosco está activo, las acciones destructivas/admin requieren --pin
+python cli.py --shutdown <IP_EQUIPO> --pin <TU_PIN>
 
 # Listar interfaces de red (NICs físicas/virtuales) y forzar interfaz de salida WoL
 python cli.py --list-interfaces
@@ -108,19 +123,19 @@ python cli.py --import-csv "inventario.csv"
 
 ## 📦 Empaquetado Portable (`--onedir`) y Verificación SHA-256
 
-Para evitar falsos positivos heurísticos de Windows Defender / SmartScreen habituales en binarios `--onefile` con descompresión en `%TEMP%`, **KestrelWOL** se compila en modo **`--onedir` sin UPX** mediante [KestrelWOL.spec](KestrelWOL.spec) y [build_release.py](build_release.py):
+Para evitar falsos positivos heurísticos de Windows Defender / SmartScreen habituales en binarios `--onefile` con descompresión en `%TEMP%`, **KestrelWOL** se compila en modo **`--onedir` sin UPX** mediante [KestrelWOL.spec](packaging/KestrelWOL.spec) y [build_release.py](packaging/build_release.py):
 
 ```bash
 pip install pyinstaller
-python build_release.py
+python packaging/build_release.py
 ```
 
 El proceso genera:
-- `dist/KestrelWOL-v1.0.0-win64-onedir.zip` (carpeta portable `KestrelWOL/` con `KestrelWOL.exe` y sus DLLs sin auto-extracción temporal).
+- `dist/KestrelWOL-v1.1.0-win64-onedir.zip` (carpeta portable `KestrelWOL/` con `KestrelWOL.exe` y sus DLLs sin auto-extracción temporal).
 - `dist/SHA256SUMS.txt` con las huellas SHA-256 verificables antes de ejecutar:
 
 ```powershell
-Get-FileHash .\dist\KestrelWOL-v1.0.0-win64-onedir.zip -Algorithm SHA256
+Get-FileHash .\dist\KestrelWOL-v1.1.0-win64-onedir.zip -Algorithm SHA256
 Get-FileHash .\dist\KestrelWOL\KestrelWOL.exe -Algorithm SHA256
 ```
 
@@ -144,6 +159,16 @@ python -m unittest discover tests
 - **Almacenamiento y CSV (`test_storage_service.py`)**: Normalización canónica de zonas y neutralización de inyecciones de fórmulas CSV (CWE-1236).
 - **Programador Horario (`test_scheduler_service.py`)**: Coincidencia de horas/días semanales y prevención de disparos duplicados.
 - **Detección de Sistema (`test_system_service.py`)**: Lectura de tabla ARP, filtrado de broadcasts/multicasts y exclusión de hosts ignorados.
+- **Diagnóstico WoL, Kiosco, Sniffer, Watchdog y Secuencias (`test_wol_diagnostic_service.py`, `test_advanced_wol_features.py`)**: Manipulación de cadena SHA-256, bloqueo/desbloqueo Modo Kiosco con PIN, OUI offline + cambio de MAC en ARP, lock de daemon GUI/servicio y filtrado de adaptadores virtuales en `setup_wol_client.ps1`.
+
+---
+
+## 🛡️ Flujo Recomendado en Salas: Modo Kiosco + Verificador `WoL READY`
+
+1. **Preparación Zero-Touch:** desde **Diagnosticar / Preparar PC → Generar `setup_wol_client.ps1`** (junto con su `.bat` de doble clic) en cada PC nuevo se desactiva Fast Startup, se activa WoL únicamente en adaptadores Ethernet físicos (ignorando Hyper-V, VMware, VirtualBox, TAP-Windows y Bluetooth), se abren las reglas mínimas de Firewall (ICMP Ping, TCP 3389/22) y se imprime el CSV/JSON listo para importar.
+2. **Verificación pre-apagado (`WoL READY`):** mientras los puestos están `ONLINE`, KestrelWOL consulta su salud WoL por SSH/WinRM y muestra **`WoL READY`** (verde) o **`WoL BLOQUEADO`** (ámbar) antes de apagarlos.
+3. **Operación diaria en Modo Kiosco (PIN):** activa **Kiosco** en la cabecera con un PIN (hash SHA-256). El operario o recepcionista solo ve el estado y los botones de encendido, ocultando Apagar/Reiniciar/RDP/SSH/IPs/MACs, marcando `machines.json` en solo lectura, exigiendo `--pin` en CLI destructiva, minimizando a bandeja al pulsar `X` y exigiendo PIN para salir desde la bandeja.
+4. **Sincronización GUI + Servicio (`--daemon`):** si el servicio en segundo plano está activo, la GUI actúa como cliente visual (sin duplicar el Programador ni el Watchdog) y serializa `machines.json` y `audit.log` mediante lock entre procesos.
 
 ---
 
