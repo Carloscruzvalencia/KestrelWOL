@@ -349,9 +349,24 @@
       <div class="container">
         <div class="sec-head">
           <h2>Arquitectura y Módulos</h2>
-          <p>Seis áreas operativas diseñadas para entornos corporativos, laboratorios y redes aisladas.</p>
+          <p>Nueve áreas operativas diseñadas para escritorios Windows, salas técnicas, laboratorios y redes aisladas.</p>
         </div>
         <div class="grid">
+          <article class="card">
+            <span class="card-tag ok">WOL READY · ZERO-TOUCH</span>
+            <h3>Verificador Pre-Apagado y Script Cliente (.ps1)</h3>
+            <p>Consulta por SSH/WinRM si los equipos <code>ONLINE</code> tienen <strong>Fast Startup</strong> desactivado y Magic Packet activo (<code>WoL READY</code> / <code>WoL BLOQUEADO</code>) antes de apagarlos. Genera <code>setup_wol_client.ps1</code> filtrando adaptadores virtuales, abriendo Firewall mínimo e imprimiendo CSV/JSON listo para importar.</p>
+          </article>
+          <article class="card">
+            <span class="card-tag warn">KIOSK · PIN SHA-256</span>
+            <h3>Modo Kiosco / Solo Lectura para Empleados</h3>
+            <p>Bloquea la interfaz con PIN para que recepción u operarios solo vean el estado y el encendido de zonas, ocultando Apagar, Reiniciar, RDP, SSH, IPs y MACs. Marca <code>machines.json</code> como solo lectura, exige <code>--pin</code> en CLI destructiva y pide PIN al salir desde la bandeja.</p>
+          </article>
+          <article class="card">
+            <span class="card-tag">SNIFFER · VPN · WATCHDOG</span>
+            <h3>Sniffer UDP 7/9, VPN Broadcast y Watchdog</h3>
+            <p>Captura Magic Packets en vivo en UDP 7/9, envía paquetes a subredes remotas vía VPN/DDNS, detecta cambios de MAC en ARP en 1 clic, suspende/hiberna equipos, ordena arranques por dependencias (ej. NAS puerto <code>445</code>) y reanima servidores caídos con Watchdog inteligente.</p>
+          </article>
           <article class="card">
             <span class="card-tag">POWER · 250ms</span>
             <h3>Protección Eléctrica Escalonada (Anti-Inrush)</h3>
@@ -382,6 +397,25 @@
             <h3>CLI Headless para Task Scheduler</h3>
             <p>Utilidad desacoplada (<code>cli.py</code>) pensada para scripts corporativos y el Programador de Tareas de Windows: encendido global o por zona, ajuste de retardo eléctrico, diagnóstico de servicios y exportación CSV.</p>
           </article>
+        </div>
+      </div>
+    </section>
+
+    <section id="flujo-kiosco">
+      <div class="container">
+        <div class="sec-head">
+          <h2>Flujo en Salas: Modo Kiosco + Verificador WoL READY</h2>
+          <p>Pensado para entornos compartidos donde un administrador prepara la flota y el personal diario solo enciende puestos.</p>
+        </div>
+        <div class="two-col">
+          <div class="legal-box">
+            <h3>1. Preparar y Verificar antes de Apagar</h3>
+            <p>Ejecuta <code>setup_wol_client.ps1</code> (Zero-Touch) en cada PC físico para desactivar Fast Startup, habilitar Wake on Magic Packet ignorando NICs virtuales (Hyper-V, VMware, VirtualBox, TAP-Windows, Bluetooth) y abrir ICMP/TCP mínimos. Antes de cerrar el turno, confirma la insignia <strong>WoL READY</strong> en cada tarjeta.</p>
+          </div>
+          <div class="legal-box">
+            <h3>2. Bloquear en Modo Kiosco y Sincronizar con Daemon</h3>
+            <p>Activa <strong>Kiosco</strong> con PIN: pulsar <code>X</code> minimiza a la bandeja sin detener horarios, salir desde la bandeja o lanzar <code>--shutdown</code> en consola exige PIN, y si el servicio <code>--daemon</code> corre en segundo plano, la GUI opera como cliente visual sin duplicar el programador ni el Watchdog.</p>
+          </div>
         </div>
       </div>
     </section>
