@@ -549,6 +549,34 @@ class TestAdvancedWolFeatures(unittest.TestCase):
         self.assertNotIn("wakeonlan", spec.lower())
         self.assertIn("services/oui_db.zlib", spec)
 
+    def test_main_windowed_none_streams_safe(self):
+        import importlib
+        import sys
+        import main as main_mod
+
+        orig_out, orig_err = sys.stdout, sys.stderr
+        try:
+            sys.stdout = None
+            sys.stderr = None
+            importlib.reload(main_mod)
+            self.assertIsNotNone(sys.stdout)
+            self.assertIsNotNone(sys.stderr)
+            sys.stderr.write("test\n")
+            self.assertFalse(main_mod._HAS_REAL_STDERR)
+        finally:
+            if sys.stdout is not orig_out and sys.stdout is not None:
+                try:
+                    sys.stdout.close()
+                except Exception:
+                    pass
+            if sys.stderr is not orig_err and sys.stderr is not None:
+                try:
+                    sys.stderr.close()
+                except Exception:
+                    pass
+            sys.stdout, sys.stderr = orig_out, orig_err
+            importlib.reload(main_mod)
+
 
 if __name__ == "__main__":
     unittest.main()

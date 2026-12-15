@@ -6,6 +6,7 @@ falsos positivos heurísticos (Trojan:Win32/Wacatac) en Windows Defender y Smart
 """
 
 from pathlib import Path
+from PyInstaller.utils.hooks import collect_data_files
 
 ROOT_DIR = Path(SPECPATH).resolve().parent
 ICON_PATH = ROOT_DIR / "assets" / "kestrelwol.ico"
@@ -17,7 +18,7 @@ added_datas = [
     (str(ROOT_DIR / "LICENSE"), "."),
     (str(ROOT_DIR / "docs/PRIVACY.md"), "."),
     (str(ROOT_DIR / "README.md"), "."),
-]
+] + collect_data_files("customtkinter")
 
 a = Analysis(
     [str(ROOT_DIR / "main.py")],

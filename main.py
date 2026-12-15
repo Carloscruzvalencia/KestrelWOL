@@ -7,14 +7,26 @@ import os
 import sys
 from services.system_service import SystemService
 
-# Reconfigurar codificación de consola para compatibilidad con Windows cp1252 / UTF-8
-if sys.stdout is not None:
+# En pythonw / PyInstaller (--noconsole) sys.stdout y sys.stderr son None; evitar NoneType.write en librerías GUI
+_HAS_REAL_STDERR: bool = sys.stderr is not None
+
+if sys.stdout is None:
+    try:
+        sys.stdout = open(os.devnull, "w", encoding="utf-8", errors="replace")
+    except Exception:
+        pass
+else:
     try:
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     except Exception:
         pass
 
-if sys.stderr is not None:
+if sys.stderr is None:
+    try:
+        sys.stderr = open(os.devnull, "w", encoding="utf-8", errors="replace")
+    except Exception:
+        pass
+else:
     try:
         sys.stderr.reconfigure(encoding="utf-8", errors="replace")
     except Exception:
@@ -41,7 +53,7 @@ def _fail_missing_dependency(err: ModuleNotFoundError) -> None:
         "Instala las dependencias declaradas en requirements.txt antes de ejecutar:\n"
         "    pip install -r requirements.txt"
     )
-    if sys.stderr is not None:
+    if _HAS_REAL_STDERR and sys.stderr is not None:
         try:
             print(f"[!] {msg}", file=sys.stderr, flush=True)
         except Exception:
@@ -98,11 +110,30 @@ def main():
         app_instance.mainloop()
     except Exception as e:
         import traceback
+        from core.config import DATA_DIR
+
+        tb_text = traceback.format_exc()
         err_msg = f"[!] Error critico durante la ejecucion: {e}"
-        if sys.stderr is not None:
+        try:
+            DATA_DIR.mkdir(parents=True, exist_ok=True)
+            (DATA_DIR / "startup_crash.log").write_text(f"{err_msg}\n{tb_text}", encoding="utf-8")
+        except Exception:
+            pass
+        if _HAS_REAL_STDERR and sys.stderr is not None:
             try:
                 print(err_msg, file=sys.stderr, flush=True)
                 traceback.print_exc()
+            except Exception:
+                pass
+        elif os.name == "nt" and os.environ.get("KESTRELWOL_NO_CRASH_DIALOG") != "1":
+            try:
+                import ctypes
+                ctypes.windll.user32.MessageBoxW(
+                    0,
+                    f"No se pudo iniciar KestrelWOL:\n{e}\n\nDetalle guardado en data\\startup_crash.log",
+                    "KestrelWOL - Error de inicio",
+                    0x10,
+                )
             except Exception:
                 pass
         sys.exit(1)
